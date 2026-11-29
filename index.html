@@ -1540,7 +1540,21 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
     var key = tgt ? tgt.sec : "sandbox", who = tgt ? tgt.label : "the Sandbox", bot = DATA.portal_bot, rows = T.rows;
     var src = tgt || T, rowIx = {};
     rows.forEach(function (r, i) { rowIx[r.grp] = i; });
-    var B = DATA.best10 || {}, SC = B.scores || {}, minWin = +B.min_win || 0, minSig = +B.min_signals || 3;
+    var B = DATA.best10 || {}, SC = B.scores || {}, QS = B.quality || {}, minWin = +B.min_win || 0, minSig = +B.min_signals || 3;
+    // the quality score cell (29 Nov 2026, information only): cautious average, ✓ when it passes the gates, the numbers on hover
+    var qCell = function (g) {
+      var q = QS[g];
+      if (!q || q.score == null || q.score <= -98) return "–";
+      var se = q.mean - q.score, why = [];
+      if (q.signals < 8) why.push("only " + q.signals + " signals");
+      if (q.net <= 0) why.push("negative overall");
+      if (q.deleted > 1) why.push(q.deleted + " deleted trades");
+      if (q.weeks_up * 2 < q.weeks) why.push("positive in only " + q.weeks_up + " of " + q.weeks + " weeks");
+      if (q.weeks < 3) why.push("active in only " + q.weeks + " week" + (q.weeks === 1 ? "" : "s"));
+      var tip = "Last 8 weeks: " + signed(q.mean, 2) + "R per signal − " + se.toFixed(2) + " (one standard error) = " + signed(q.score, 2) + "; " + q.signals + " signals; positive in " +
+        q.weeks_up + " of " + q.weeks + " weeks; " + q.deleted + " deleted trade" + (q.deleted === 1 ? "" : "s") + ". " + (q.qualifies ? "Passes the quality gates." : "Not passing: " + why.join(", ") + ".");
+      return el("span", { cls: q.score > 0 ? "win" : q.score < 0 ? "loss" : "", title: tip, text: signed(q.score, 2) + (q.qualifies ? " ✓" : "") });
+    };
     var cur = (src.picked || []).slice(), curX = (src.exclude || []).slice();
     // what is in force: the weekly top N (null = never chosen: on unless channels are picked), Extra (null = on)
     var curTop = src.top == null ? !cur.length : !!src.top, curXon = src.extras == null ? true : !!src.extras, curMine = cur.length > 0;
@@ -1731,14 +1745,15 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
       nameCell.title = note;
       var td = function (v, c2) { return el("td", c2 ? { cls: c2 } : null, [v == null ? "–" : typeof v === "object" ? v : String(v)]); };
       var tr = el("tr", null, [el("td", { cls: "acts" }, [act, nev]), nameCell, el("td", null, ses), el("td", null, [side]),
-        td(x ? signed(x.score, 1) : "–", "num"), td(x ? rc(x.net) : "–", "num"), td(c ? rc(c.r) : "–", "num"), td(rc(r.net), "num"),
+        td(x ? signed(x.score, 1) : "–", "num"), td(qCell(g), "num"), td(x ? rc(x.net) : "–", "num"), td(c ? rc(c.r) : "–", "num"), td(rc(r.net), "num"),
         td(x ? pct(Math.round(x.win * 100), 100) : "–", "num more"), td(x ? x.signals : "–", "num more"), td(c ? pct(c.w, c.n) : "–", "num more"),
         td(c ? Object.keys(c.ids).length : 0, "num more"), td(r.votes ? "Yes" : "No", "more"), el("td", { cls: "wrap note more", text: note })]);
       boxes.push({ g: g, tr: tr, act: act, nev: nev, ses: ses, side: side, sideLab: sideLab, ok: it.ok, xb: xb });
       return tr;
     }));
-    var head = ["Copy", "Channel", "Sessions (28-day R)", "Side (28-day R)", "Score", "Last wk R", "This wk R", "28-day R", "Last wk win", "Last wk sig.", "This wk win", "This wk sig.", "Votes", "Note"];
-    var tbl = el("table", { cls: "compact b10t lite" }, [el("thead", null, [el("tr", null, head.map(function (h, i) { return el("th", { scope: "col", cls: (i >= 4 && i <= 11 ? "num" : "") + (i >= 8 ? " more" : ""), text: h }); }))]), tbody]);
+    var head = ["Copy", "Channel", "Sessions (28-day R)", "Side (28-day R)", "Score", "Quality", "Last wk R", "This wk R", "28-day R", "Last wk win", "Last wk sig.", "This wk win", "This wk sig.", "Votes", "Note"];
+    var tbl = el("table", { cls: "compact b10t lite" }, [el("thead", null, [el("tr", null, head.map(function (h, i) { return el("th", { scope: "col", cls: (i >= 4 && i <= 12 ? "num" : "") + (i >= 9 ? " more" : ""),
+      title: h === "Quality" ? "Information only: average R per signal minus one standard error over the last 8 weeks; ✓ = passes the quality gates (see “How this list works”)" : null, text: h }); }))]), tbody]);
     var noRows = el("p", { cls: "empty", style: "display:none", text: "No channel matches." });
     // --- 4. send: the settings tab's bar (tgt.onDraft), else this list's own sticky bar ---
     var msg = el("div", { cls: "what" });
@@ -1836,7 +1851,13 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
         "“+ Add” makes a channel one of yours (the tab switches to one with “My channels”); “Never” leaves a channel out even when it ranks or is a strong candidate, and the next best takes its place. " +
         "Sessions and Side work on every copied channel (top " + N + ", Extra or yours): lit = copied; a limit stays with the channel by name, so it applies whenever the channel is copied, also after Monday’s re-rank. Sessions are by when the channel posts, London time: Asia 22:00–07:00 (01:00–10:00 Nairobi), London 07:00–12:00 (10:00–15:00), London + New York 12:00–17:00 (15:00–20:00), New York 17:00–22:00 (20:00–01:00); the numbers are the last 28 days’ R in each. " +
         "How many Extra: " + (tgt ? tgt.label + "’s setting under Strategies (“Strong candidates (extra)”), sent with “Send settings”." : "best3.ini [best10] extra_channels.") + " Changes are sent through the tracker’s bot: tap Start, then Apply. " +
-        (tgt ? "Only " + tgt.label + "’s owner or the admin can confirm." : "Only the admin or a linked account owner can confirm; live accounts choose their own on the Settings tab.") })]);
+        (tgt ? "Only " + tgt.label + "’s owner or the admin can confirm." : "Only the admin or a linked account owner can confirm; live accounts choose their own on the Settings tab.") }),
+      // 29 Nov 2026 (Arnold: "Objective: Is to have a fair and objective ranking that gives quality channels not profits", then
+      // "Yes, show it"): the quality score, information only
+      el("p", { style: "max-width:90ch", text: "Quality (information only: Best of 10 doesn’t pick with it): how steady a channel’s edge is over the last 8 weeks. " +
+        "It is the average R per signal minus one standard error, so posting more doesn’t raise it and a few lucky signals can’t beat many good ones; above 0 = a proven edge. " +
+        "✓ = it also passes the quality gates: 8+ signals, positive overall, at most 1 deleted trade, positive in at least half the weeks it posted, active in 3+ of the 8 weeks. Hover a value for its numbers. " +
+        "Tested 29 Nov: as a ranking it picked a better and steadier top 10, but the 15 channels copied were no better than today’s mix, so it isn’t used to pick (re-test planned for late December)." })]);
     update();
     var body = el("div", null, [
       el("div", { cls: "seg", role: "radiogroup", "aria-label": "What Best of 10 copies" }, tabBtns), modeHelp, summary,
