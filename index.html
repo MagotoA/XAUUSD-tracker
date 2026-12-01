@@ -1586,6 +1586,16 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
     var K = function () { var k = tgt && tgt.extraK ? tgt.extraK() : B.extra_k; return Math.max(0, Math.min(10, +k || 0)); };
     var extrasNow = function () { return xon ? cands.filter(function (g) { return !wantX[g]; }).slice(0, K()) : []; };
     var inTop = function (g) { return top && topList.indexOf(g) >= 0; };
+    // 1 Dec 2026, the WhatsApp groups ("WA ..." channels; owner: "the split we did to attach them automatically and rotate
+    // every 00:00", "just like we do with Best of 10..to ease manual interventions"): each live account copies one a day
+    // (moving on at midnight Nairobi), the Sandbox all; in the list like any channel: Never, sessions and buys / sells work
+    // as usual, "+ Add" copies one every day on this account
+    var SPEC = rows.filter(function (r) { return r.special; }).map(function (r) { return r.grp; });
+    var spToday = tgt ? (tgt.special || []).filter(function (g) { return g in rowIx; }) : SPEC.slice();
+    var spWho = {};
+    (DATA.liveaccounts || []).forEach(function (a) { var st = a.best10 && !a.best10.off && a.best10.special_today;
+      ((st && st.grp) || []).forEach(function (g) { (spWho[g] = spWho[g] || []).push(a.label); }); });
+    var isWA = function (g) { return spToday.indexOf(g) >= 0 && !wantX[g]; };
     var names = function () { return mine ? rows.filter(function (r) { return want[r.grp] && !wantX[r.grp]; }).map(function (r) { return r.grp; }) : []; };
     var excl = function () { return rows.filter(function (r) { return wantX[r.grp]; }).map(function (r) { return r.grp; }); };
     var goneP = cur.filter(function (g) { return !(g in rowIx); }), goneX = curX.filter(function (g) { return !(g in rowIx); });
@@ -1641,6 +1651,8 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
     });
     // the weekly top N first (ranking order), then the strong candidates (their order), then the rest by score
     var shown = rows.map(function (r) { var x = SC[r.grp] || null; return { r: r, x: x, ok: fits(x), t: topList.indexOf(r.grp), c: cands.indexOf(r.grp) }; }).sort(function (p, q) {
+      if (!!p.r.special !== !!q.r.special) return p.r.special ? -1 : 1;   // the WhatsApp groups first (1 Dec 2026)
+      if (p.r.special) return SPEC.indexOf(p.r.grp) - SPEC.indexOf(q.r.grp);
       if ((p.t >= 0) !== (q.t >= 0)) return p.t >= 0 ? -1 : 1;
       if (p.t >= 0) return p.t - q.t;
       if ((p.c >= 0) !== (q.c >= 0)) return p.c >= 0 ? -1 : 1;
@@ -1688,8 +1700,9 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
     var sumNow = el("div", { style: "margin-top:8px" });
     if (effNow) {
       var why = {}; Object.keys(outNow).forEach(function (g) { var w = String(outNow[g] || "out").split(":")[0]; (why[w] = why[w] || []).push(g); });
-      sumNow.appendChild(el("div", { style: "font-weight:600" }, ["Copied right now on " + who + ": " + effNow.length + " channel" + (effNow.length === 1 ? "" : "s")]));
-      sumNow.appendChild(el("div", { cls: "note" }, [effNow.join(" · ") || "none"]));
+      var waN = spToday.filter(function (g) { return effNow.indexOf(g) < 0; });
+      sumNow.appendChild(el("div", { style: "font-weight:600" }, ["Copied right now on " + who + ": " + (effNow.length + waN.length) + " channel" + (effNow.length + waN.length === 1 ? "" : "s")]));
+      sumNow.appendChild(el("div", { cls: "note" }, [(effNow.concat(waN.map(function (g) { return g + " (WhatsApp group today)"; }))).join(" · ") || "none"]));
       if (Object.keys(why).length) sumNow.appendChild(el("div", { cls: "note" }, ["Left out this week: " + Object.keys(why).map(function (w) { return why[w].length + " " + w + " (" + why[w].join(", ") + ")"; }).join("; ") +
         ". A left-out place is filled only by a stand-in that clears the stand-in bar; otherwise it stays empty."]));
     }
@@ -1702,6 +1715,13 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
       sumSplit.appendChild(el("div", { style: "font-weight:600" }, ["Reserve stand-ins (weekly split): " + tgt.reserve.join(", ")]));
       sumSplit.appendChild(el("div", { cls: "note" }, ["When one of this account’s channels is paused, muted or blacklisted, the first free reserve takes its place until it is back. " +
         "Reserves belong to this account only (they are Never on the other accounts), so the accounts never stand in with each other’s channels. They are chosen every Sunday 20:00 and after the Monday-close re-rank."]));
+    }
+    if (SPEC.length) {   // the WhatsApp groups' daily rotation (1 Dec 2026)
+      var waLine = (DATA.liveaccounts || []).map(function (a) { var st = a.best10 && !a.best10.off && a.best10.special_today;
+        return a.label + ": " + (((st && st.grp) || []).join(", ") || "none"); }).join(" · ");
+      sumSplit.appendChild(el("div", { style: "font-weight:600" }, ["WhatsApp groups today (they move on to the next account every midnight Nairobi)"]));
+      sumSplit.appendChild(el("div", { cls: "note" }, [(waLine || "no live account reports one yet") + ". Each is copied with every TP (100 pips when no SL is posted) and the Best of 10 rules " +
+        "except muting, blacklisting and pauses, on top of the account’s own channels. Never, sessions and buys / sells in the list below work on them as on any channel; “+ Add” copies one every day on this account."]));
     }
     if (SP && SP.shares) {
       var mineSplit = by === "Weekly split (Claude)";
@@ -1746,7 +1766,10 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
          dd.sell ? el("span", { cls: dd.sell.r > 0 ? "win" : dd.sell.r < 0 ? "loss" : "", text: "S" + signed(dd.sell.r, 0) }) : "S –"]);
       var st = statusOf(g), note = noteOf(g, x, it.ok);
       var xb = el("span", { cls: "badge extra", style: "display:none" });
+      var waTip = "WhatsApp group: every TP copied, no SL posted = 100 pips, the Best of 10 rules except muting, blacklisting and pauses. Each live account copies one a day; they move on at midnight Nairobi." +
+        (spWho[g] ? " Today: " + spWho[g].join(", ") + "." : "");
       var nameCell = el("td", { cls: "wrap" }, [el("strong", { text: g }), st ? el("span", { cls: st.cls, title: st.note, text: st.badge }) : null,
+        r.special ? el("span", { cls: "badge new", title: waTip, text: "WA" + (spWho[g] ? " · " + spWho[g].join(", ") + " today" : "") }) : null,
         it.t >= 0 ? el("span", { cls: "badge new", title: "#" + (it.t + 1) + " in this week’s ranking", text: "Top " + N + " #" + (it.t + 1) }) : null, xb]);
       nameCell.title = note;
       var td = function (v, c2) { return el("td", c2 ? { cls: c2 } : null, [v == null ? "–" : typeof v === "object" ? v : String(v)]); };
@@ -1788,7 +1811,8 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
       var tops = top ? topList.filter(function (g) { return !wantX[g]; }) : [], outTop = top ? topList.filter(function (g) { return wantX[g]; }) : [];
       var extra = ex.filter(function (g) { return tops.indexOf(g) < 0; });
       var own = n.filter(function (g) { return tops.indexOf(g) < 0 && extra.indexOf(g) < 0; });
-      var total = tops.length + extra.length + own.length;
+      var waNow = spToday.filter(function (g) { return isWA(g) && own.indexOf(g) < 0; });   // the WhatsApp group(s) of the day (1 Dec 2026)
+      var total = tops.length + extra.length + own.length + waNow.length;
       sumHead.textContent = "Selected for " + who + ": " + total + " channel" + (total === 1 ? "" : "s") + (effNow ? " (paused, muted and blacklisted ones sit out: see below)" : "") +
         (outTop.length ? " (" + outTop.length + " of the top " + N + " marked Never: the next best stand" + (outTop.length === 1 ? "s" : "") + " in)" : "") +
         (!top && !xon && !n.length ? ": add at least one channel below, or choose a tab with the top " + N + " or Extra" : "");
@@ -1799,6 +1823,7 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
       tops.forEach(function (g) { chip(g, "#" + (topList.indexOf(g) + 1) + " " + g, n.indexOf(g) >= 0 ? "add" : ""); });
       extra.forEach(function (g) { chip(g, "Extra " + g, "xtra", function () { wantX[g] = 1; update(); }); });
       own.forEach(function (g) { chip(g, "+ " + g, "add", function () { delete want[g]; update(); }); });
+      waNow.forEach(function (g) { chip(g, "WA today " + g, "add", function () { wantX[g] = 1; update(); }); });
       if (xon && !k) sumChips.appendChild(el("span", { cls: "note", text: " Extra is ticked but this account’s number is 0 (Strategies: Strong candidates)." }));
       else if (xon && !cands.length) sumChips.appendChild(el("span", { cls: "note", text: " The Sandbox hasn’t published this week’s strong candidates yet (after its next restart): the account still copies its own " + k + "." }));
       if (!total && !(xon && k)) sumChips.appendChild(el("span", { cls: "note", text: "Nothing yet." }));
@@ -1811,16 +1836,18 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
       // rows
       var shownN = 0;
       boxes.forEach(function (b) {
-        var g = b.g, isX = !!wantX[g], isTop = inTop(g), isEx = ex.indexOf(g) >= 0, pick = mine && !!want[g] && !isX, copied = !isX && (isTop || isEx || pick);
+        var g = b.g, isX = !!wantX[g], isTop = inTop(g), isEx = ex.indexOf(g) >= 0, pick = !!want[g] && !isX && (mine || SPEC.indexOf(g) >= 0), wa = isWA(g);
+        var copied = !isX && (isTop || isEx || pick || wa);
         var ci = cands.indexOf(g);
         b.xb.style.display = ci >= 0 ? "" : "none";
         b.xb.textContent = "Extra #" + (ci + 1);
         b.xb.className = "badge extra" + (isEx ? "" : " off");
         b.xb.title = ci >= 0 ? "Strong candidate #" + (ci + 1) + (isEx ? ": copied as Extra" : xon ? ": beyond this account’s " + k : ": Extra not ticked") : "";
-        b.act.disabled = !isX && (isTop || isEx) && !want[g];
-        b.act.textContent = isX ? "Allow" : isTop && !want[g] ? "In top " + N : isEx && !want[g] ? "Extra" : pick ? "✓ Added" : "+ Add";
+        b.act.disabled = !isX && (isTop || isEx || wa) && !want[g];
+        b.act.textContent = isX ? "Allow" : wa && !want[g] ? "WA today" : isTop && !want[g] ? "In top " + N : isEx && !want[g] ? "Extra" : pick ? "✓ Added" : "+ Add";
         b.act.className = "sesb act" + (copied ? " on" : "");
-        b.act.title = isX ? "Allow " + g + " again" : isTop && !want[g] ? g + " is copied as part of this week’s top " + N + ". Use Never to leave it out." :
+        b.act.title = isX ? "Allow " + g + " again" : wa && !want[g] ? g + " is this account’s WhatsApp group today (they move on at midnight Nairobi). Use Never to leave it out on this account." :
+          isTop && !want[g] ? g + " is copied as part of this week’s top " + N + ". Use Never to leave it out." :
           isEx && !want[g] ? g + " is copied as a strong candidate. Use Never to leave it out (the next candidate takes its place)." :
           pick ? "Click to remove " + g : "Add " + g + " as one of your channels";
         b.nev.className = "sesb never" + (isX ? " on" : "");
@@ -3545,6 +3572,7 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
         extraK: function () { return "best10_extra" in want ? +want.best10_extra : 0; }, changed_by: ap.changed_by, changed_at: ap.changed_at, on: cur.best10 !== false, topN: topN,
         ranking: (a.best10 && !a.best10.off && a.best10.ranking) || [],   // the account's own weekly top N (26 Nov 2026)
         effective: a.best10 && !a.best10.off ? a.best10.effective : null, out: (a.best10 && a.best10.out) || {},   // what it copies right now (27 Nov 2026)
+        special: a.best10 && !a.best10.off ? ((a.best10.special_today || {}).grp || []) : [],   // its WhatsApp group(s) of the day (1 Dec 2026)
         pause_log: a.best10 && !a.best10.off ? a.best10.pause_log : null, week: a.best10 && a.best10.week,
         onDraft: function (st) { pk = st; if (settingsReady) update(); } });
       lastK = +want.best10_extra;
