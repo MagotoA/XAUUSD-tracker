@@ -1697,6 +1697,12 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
     // our behalfs? We shall recheck the split thereafter and edit if necessary"): what it gave each account, while this
     // account's choice is still the split's
     var sumSplit = el("div", { style: "margin-top:8px" }), SP = tgt && tgt.split;
+    // this account's reserve stand-ins from the weekly split (1 Dec 2026, Arnold: "Yes, add reserve channels to the split")
+    if (tgt && (tgt.reserve || []).length) {
+      sumSplit.appendChild(el("div", { style: "font-weight:600" }, ["Reserve stand-ins (weekly split): " + tgt.reserve.join(", ")]));
+      sumSplit.appendChild(el("div", { cls: "note" }, ["When one of this account’s channels is paused, muted or blacklisted, the first free reserve takes its place until it is back. " +
+        "Reserves belong to this account only (they are Never on the other accounts), so the accounts never stand in with each other’s channels. They are chosen every Sunday 20:00 and after the Monday-close re-rank."]));
+    }
     if (SP && SP.shares) {
       var mineSplit = by === "Weekly split (Claude)";
       sumSplit.appendChild(el("div", { style: "font-weight:600" }, ["Weekly split, week of " + SP.week + (SP.at ? " (" + (SP.rerank ? "updated after the Monday-close re-rank " : "made ") + when(SP.at) + ")" : "") +
@@ -3535,7 +3541,7 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
     var pk = { dirty: false, ok: false, text: "", send: null, undo: null }, settingsReady = false, pickBlock = null, lastK = null;
     if (DATA.top50 && (DATA.top50.rows || []).length) {
       pickBlock = b10Picker(DATA.top50, chanStatus, { sec: sec, label: a.label, picked: ap.picked || [], sessions: ap.sessions || {}, sides: ap.sides || {},
-        top: ap.top == null ? null : !!ap.top, extras: ap.extras == null ? null : !!ap.extras, exclude: ap.exclude || [], split: ap.split || null,
+        top: ap.top == null ? null : !!ap.top, extras: ap.extras == null ? null : !!ap.extras, exclude: ap.exclude || [], split: ap.split || null, reserve: ap.reserve || [],
         extraK: function () { return "best10_extra" in want ? +want.best10_extra : 0; }, changed_by: ap.changed_by, changed_at: ap.changed_at, on: cur.best10 !== false, topN: topN,
         ranking: (a.best10 && !a.best10.off && a.best10.ranking) || [],   // the account's own weekly top N (26 Nov 2026)
         effective: a.best10 && !a.best10.off ? a.best10.effective : null, out: (a.best10 && a.best10.out) || {},   // what it copies right now (27 Nov 2026)
