@@ -1837,16 +1837,19 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
       var shownN = 0;
       boxes.forEach(function (b) {
         var g = b.g, isX = !!wantX[g], isTop = inTop(g), isEx = ex.indexOf(g) >= 0, pick = !!want[g] && !isX && (mine || SPEC.indexOf(g) >= 0), wa = isWA(g);
-        var copied = !isX && (isTop || isEx || pick || wa);
+        // 2 Dec 2026: copied right now as a stand-in for a paused / muted / blacklisted pick (the account's own list)
+        var sti = !isX && !isTop && !isEx && !want[g] && !wa && !!effNow && effNow.indexOf(g) >= 0;
+        var copied = !isX && (isTop || isEx || pick || wa || sti);
         var ci = cands.indexOf(g);
         b.xb.style.display = ci >= 0 ? "" : "none";
         b.xb.textContent = "Extra #" + (ci + 1);
         b.xb.className = "badge extra" + (isEx ? "" : " off");
         b.xb.title = ci >= 0 ? "Strong candidate #" + (ci + 1) + (isEx ? ": copied as Extra" : xon ? ": beyond this account’s " + k : ": Extra not ticked") : "";
         b.act.disabled = !isX && (isTop || isEx || wa) && !want[g];
-        b.act.textContent = isX ? "Allow" : wa && !want[g] ? "WA today" : isTop && !want[g] ? "In top " + N : isEx && !want[g] ? "Extra" : pick ? "✓ Added" : "+ Add";
+        b.act.textContent = isX ? "Allow" : wa && !want[g] ? "WA today" : isTop && !want[g] ? "In top " + N : isEx && !want[g] ? "Extra" : pick ? "✓ Added" : sti ? "Stand-in" : "+ Add";
         b.act.className = "sesb act" + (copied ? " on" : "");
         b.act.title = isX ? "Allow " + g + " again" : wa && !want[g] ? g + " is this account’s WhatsApp group today (they move on at midnight Nairobi). Use Never to leave it out on this account." :
+          sti ? g + " is copied right now as a stand-in for a picked channel that is paused, muted or blacklisted; it stops when that channel is back. Click to add it as one of your channels, or use Never to leave it out." :
           isTop && !want[g] ? g + " is copied as part of this week’s top " + N + ". Use Never to leave it out." :
           isEx && !want[g] ? g + " is copied as a strong candidate. Use Never to leave it out (the next candidate takes its place)." :
           pick ? "Click to remove " + g : "Add " + g + " as one of your channels";
@@ -2126,10 +2129,26 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
       // channels picked by hand on the Settings tab (23 Nov 2026, Arnold: "Picked from live 1. Why do we have this yet we
       // selected only 3"): the block names them instead of the ranking; older rows of other channels say so
       var pk = bb.picked && bb.picked.length ? bb.picked : null;
+      // 2 Dec 2026 (Arnold: "Why does technical pips appear here yet it is not among copied channels?"): since 26 Nov a
+      // paused / muted / blacklisted pick sits out and a stand-in (this account's reserves from the weekly split) takes its
+      // place, unless the account's "Safety rules on picked channels" is off; the WhatsApp group of the day comes on top
+      var rulesOn = ((lt.portal || {}).values || {}).best10_rules !== false, effNow = bb.effective || [];
+      var rsv = ((((DATA.top50 || {}).accounts || {})[lt.section] || {}).reserve) || [];
+      var spToday = ((bb.special_today || {}).grp) || [];
+      var whyRow = function (x) {
+        if (!pk || pk.indexOf(x.grp) >= 0) return "";
+        if (x.rank === 0 || spToday.indexOf(x.grp) >= 0 || /^WA\s/.test(x.grp || "")) return "WhatsApp group (one a day per account, on top of the picks). ";
+        if (rsv.indexOf(x.grp) >= 0) return "Reserve stand-in from the weekly split: copied while one of the picked channels is paused, muted or blacklisted. ";
+        if (effNow.indexOf(x.grp) >= 0) return "Stand-in: copied while one of the picked channels is paused, muted or blacklisted. ";
+        return "Not one of the channels picked now (from before the pick). ";
+      };
       v.appendChild(block(k[1] + " orders on this account" + (bb.off ? " (switched off)" : bb.winding_down ? " (winding down)" : ""), "Newest first, one row per TP. " +
         (bb.off ? k[1] + " is switched off on this account; these are its past orders. " : bb.winding_down ? k[1] + " is switched off: no new signals, its open positions are followed to their TP or SL. "
           : pk ? "Channels picked by hand" + (bb.picked_by ? " by " + bb.picked_by : "") + (bb.picked_at ? ", " + when(bb.picked_at) : "") + ": " + (k[0] === "best10" ? pickedText(lt.section, pk) : pk.join(", ")) +
-            " (only these are copied, whatever their ranking, the channel rules or the mid-week pause; last week’s ranking isn’t used)"
+            (k[0] === "best10" && rulesOn
+              ? " (a picked channel that is paused, muted or blacklisted sits out and a stand-in takes its place" + (rsv.length ? "; this week’s reserve stand-ins for this account: " + rsv.join(", ") : "") +
+                "; last week’s ranking isn’t used). Copied right now: " + (effNow.concat(spToday.filter(function (g) { return effNow.indexOf(g) < 0; }).map(function (g) { return g + " (WhatsApp group today)"; })).join(", ") || "none")
+              : " (only these are copied, whatever their ranking, the channel rules or the mid-week pause; last week’s ranking isn’t used)")
           : "This week’s channels: " + ((bb.ranking || []).join(", ") || "none")) +
         (pnk.length && !pk ? " (" + pnk.map(function (g) { return g + ": " + pn[g]; }).join("; ") + ")" : "") +
         ". Closed: " + b3d.length + ", win rate " + winRate(b3d) + ", net " + (b3d.length ? money(b3net) : "–") +
@@ -2143,7 +2162,7 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
             paused ? (x.would == null ? "" : el("span", { cls: "muted", text: "(" + money(x.would) + ")" }))
               : x.profit == null ? "" : el("span", { cls: x.profit > 0 ? "win" : x.profit < 0 ? "loss" : "", text: money(x.profit) }),
             paused ? "not traded" : (x.kind || ""), x.lots == null ? "" : x.lots, x.entry, x.sl, x.tp, x.exit,
-            (pk && pk.indexOf(x.grp) < 0 ? "Not one of the channels picked now (from before the pick). " : "") + (x.note || "")];
+            whyRow(x) + (x.note || "")];
         }), { num: [6, 8, 9, 10, 11, 12], wrap: [2, 13], cls: "compact" }) : empty(fx().any || sg ? "No " + k[1] + " orders match the filters above." : "No " + k[1] + " orders on this account yet.")));
     });
   }
