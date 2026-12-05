@@ -2710,12 +2710,59 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
       var trendTxt = { up: "Trending up", down: "Trending down", range: "Ranging" }[rn.trend] || "–";
       var stRows = [["with_trend", "With the 24 h trend"], ["against", "Against a strong trend"], ["ranging", "In a ranging market"], ["volatile", "Volatile hours"], ["calm", "Calm hours"]]
         .filter(function (k) { return rs[k[0]] && rs[k[0]].n; }).map(function (k) { var x = rs[k[0]]; return [k[1], x.n, pct(x.won, x.n), ucell(x.usd, 0), ucell(x.usd / x.n, 2)]; });
+      // 5 Dec 2026 (report only): near high-impact US news, in the replay and in the Sandbox's real orders; each channel by regime
+      var rnw = (rgm.stats || {}).news || {}, nbw = rnw.by || {};
+      var nRow = function (lab, x) { return [lab, x.n, pct(x.won, x.n), ucell(x.usd, 0), ucell(x.usd / x.n, 2)]; };
+      var nWins = [["after60", "within 1 h after"], ["after120", "within 2 h after"]];
+      var nSubs = [["with_move", "with the post-news move"], ["against_move", "against it"], ["against_trend", "the 24 h regime said against a strong trend"]];
+      var newsRows = [], prevN = 0;
+      nWins.forEach(function (k) {
+        var x = nbw[k[0]];
+        if (!x || x.n <= prevN) return;
+        prevN = x.n;
+        newsRows.push(nRow("Near US news: " + k[1] + " a release", x));
+        nSubs.forEach(function (s) { if (x[s[0]] && x[s[0]].n) newsRows.push(nRow("↳ " + s[1], x[s[0]])); });
+      });
+      if (nbw.before && nbw.before.n) newsRows.push(nRow("Near US news: within 1 h before a release", nbw.before));
+      var newsNote = rnw.windows ? "Near high-impact US news (report only): the replay doesn’t model Best of 10’s 60-minute news filter, so the hour before a release and the first hour after it are signals that filter keeps out; 1–2 h after is what it lets through. Post-news move = the price at the signal minus the price just before the release. " +
+        (rnw.known_from ? "News times known from " + dateOnly(rnw.known_from) + " (the calendar covers only the current week, so they are kept from then on): " + (rnw.events || 0) + " in the replay’s weeks, " + (rnw.signals || 0) + " of its signals since then" + (newsRows.length ? "" : ", none near a release") + "." + ((rnw.signals || 0) < 100 ? " Too few to judge yet." : "") : "No news times known yet.") : null;
+      var chs = (rgm.stats || {}).channels || {};
+      var tot = function (c, ks) { var o = { n: 0, usd: 0, won: 0 }; ks.forEach(function (k) { var x = c[k]; if (x) { o.n += x.n; o.usd += x.usd; o.won += x.won; } }); return o; };
+      var per = function (o) { return o.n ? ucell(o.usd / o.n, 2) : "–"; };
+      var chRows = Object.keys(chs).map(function (g) { var c = chs[g]; return { g: g, r: tot(c, ["ranging"]), t: tot(c, ["with_trend", "against"]), ag: tot(c, ["against"]) }; })
+        .filter(function (x) { return x.r.n + x.t.n >= 8; }).sort(function (x, y) { return (y.r.n + y.t.n) - (x.r.n + x.t.n); }).slice(0, 15)
+        .map(function (x) { return [x.g, x.r.n, x.r.n ? ucell(x.r.usd, 0) : "–", per(x.r), x.t.n, x.t.n ? ucell(x.t.usd, 0) : "–", per(x.t), x.ag.n ? x.ag.n + " (" + usd(x.ag.usd, 0) + ")" : "–"]; });
+      var arg = (a.audit || {}).regime, audRows = [];
+      var aNews = function (nb, pre) {
+        var pn = 0;
+        nWins.forEach(function (k) {
+          var x = (nb || {})[k[0]];
+          if (!x || x.n <= pn) return;
+          pn = x.n;
+          audRows.push([pre + k[1] + " a release" + ((x.with_move || {}).n || (x.against_move || {}).n ? " (with the post-news move " + ((x.with_move || {}).n || 0) + ", against it " + ((x.against_move || {}).n || 0) + ")" : ""), x.n, ucell(x.usd, 2)]);
+        });
+        if (nb && nb.before && nb.before.n) audRows.push([pre + "within 1 h before a release", nb.before.n, ucell(nb.before.usd, 2)]);
+      };
+      if (arg) {
+        [["with_trend", "With the 24 h trend"], ["against", "Against a strong trend"], ["ranging", "In a ranging market"]].forEach(function (k) {
+          var x = arg[k[0]]; if (x && x.n) audRows.push([k[1], x.n, ucell(x.usd, 2)]); });
+        aNews(arg.news, "Near US news: ");
+        var bl = arg.news_blocked;
+        if (bl && (bl.n || bl.open)) {
+          audRows.push(["Kept out by its news filter, as the tracker scored them (not traded)" + (bl.open ? "; " + bl.open + " not finished yet" : ""), bl.n, ucell(bl.usd, 2)]);
+          aNews(bl.by, "↳ ");
+        }
+      }
       v.appendChild(block("Market regime", "What kind of market gold is in, from the tracker’s prices on hourly bars, every 15 minutes: trend = the last 24 hours’ move and how straight it was (efficiency: 1 = a straight line, 0 = back where it started; " +
         ((rgm.settings || {}).er_trend || 0.35) + "+ = trending), volatility = the last 24 hours’ average hourly range against its 20-day median. Informational only: no order is blocked by it. " +
-        "The paper test (31 Aug – 23 Nov) found skipping signals against a strong trend didn’t reliably help, so it keeps being measured instead (the daily audit scores the Sandbox’s Best of 10 signals by regime).",
+        "The paper test (31 Aug – 23 Nov) found skipping signals against a strong trend didn’t reliably help, so it keeps being measured instead (the daily audit scores the Sandbox’s Best of 10 signals by regime). Since 5 Dec every hourly reading is kept (regime_history.jsonl in agents_state) and signals near high-impact US news are scored too.",
         el("div", null, [kpiRow([["Now", trendTxt], ["24 h move", rn.move != null ? signed(rn.move, 2) : "–"], ["Efficiency", rn.er != null ? fmt(rn.er, 2) : "–"],
           ["Volatility", rn.vol_label ? rn.vol_label + " (" + fmt(rn.vol, 2) + "x)" : "–"], ["Since", rgm.since ? when(rgm.since) : "–"], ["Checked", rgm.at ? when(rgm.at) : "–"]]),
-          stRows.length ? table(["Best of 10’s signals (Optimizer’s replay, " + ((a.optimizer || {}).weeks || []).length + " weeks)", "Signals", "Won", "Net (0.01 lots)", "Per signal"], stRows, { num: [1, 2, 3, 4], cls: "compact" }) : null,
+          stRows.length || newsRows.length ? table(["Best of 10’s signals (Optimizer’s replay, " + ((a.optimizer || {}).weeks || []).length + " weeks)", "Signals", "Won", "Net (0.01 lots)", "Per signal"], stRows.concat(newsRows), { num: [1, 2, 3, 4], wrap: [0], cls: "compact" }) : null,
+          newsNote ? el("p", { cls: "note", text: newsNote }) : null,
+          audRows.length ? table(["The Sandbox’s real Best of 10 orders, " + (a.audit || {}).day + " (daily audit)", "Signals", "Net"], audRows, { num: [1, 2], wrap: [0], cls: "compact" }) : null,
+          chRows.length ? table(["Channel (Optimizer’s replay, 8+ signals)", "Ranging", "Net", "Per signal", "Trending", "Net", "Per signal", "Against a strong trend"], chRows, { num: [1, 2, 3, 4, 5, 6], wrap: [0], cls: "compact" }) : null,
+          chRows.length ? el("p", { cls: "note", text: "Each channel’s replay signals by the 24 h regime when posted: ranging vs trending (with the trend + against a strong trend). Report only: some channels may do well in ranges and badly in trends, a possible later ranking idea like the per-session one." }) : null,
           (rgm.changes || []).length ? el("p", { cls: "note", text: "Recent changes: " + rgm.changes.slice().reverse().map(function (c) { return when(c.at) + " " + c.trend + (c.vol_label ? ", " + c.vol_label : ""); }).join(" · ") }) : null])));
     }
     // the Strategy Optimizer (24 Nov 2026): proposals only
