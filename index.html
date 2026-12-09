@@ -1626,7 +1626,7 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
       return x.join("; "); };
     var describe = function (t, xo, k, n, x) {
       var p = [];
-      if (t) p.push("the weekly top " + N);
+      if (t) p.push("the top " + N);
       if (xo) p.push(k + " extra");
       if (n) p.push(n + " channel" + (n === 1 ? "" : "s") + " of your own");
       return (p.join(" + ") || "nothing") + (x ? ", " + x + " never copied" : "");
@@ -3461,7 +3461,7 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
       function () { return "–"; }, function () { return "–"; }, "best10_day_losses"],
     ["Max open per channel", "Best of 10: at most this many positions and waiting orders from one channel at once (a signal with more TPs than the room left copies the nearest TPs). 0 = no limit, 0 – 20. Max open trades (Account, above) still caps the whole account. Consensus and ladder: one trade per consensus.",
       function () { return "One per consensus"; }, function () { return "One per consensus"; }, "best10_max_per_channel"],
-    ["What Best of 10 copies", "Chosen with the tabs in Best of 10 channels below: the weekly top 10, the strong candidates (Extra, how many: the row above) and channels of your own, in any mix; sessions and buys/sells can be set for any copied channel there. The mid-week pause and the channel rules apply to your own channels unless the next row is off.",
+    ["What Best of 10 copies", "Chosen with the tabs in Best of 10 channels below: the top 10, the strong candidates (Extra, how many: the row above) and channels of your own, in any mix; sessions and buys/sells can be set for any copied channel there. The mid-week pause and the channel rules apply to your own channels unless the next row is off.",
       function () { return "–"; }, function () { return "–"; }, function (a) { return b10ChoiceText(a); }],
     ["Safety rules on picked channels", "Best of 10 picks: a paused pick (under 50% wins this week, back at 65%) or one muted / blacklisted for deleting signals is not copied; the best free channel of this week’s top 10 stands in until it is back. Off = picks copied whatever.",
       function () { return "Channel rules apply (voters)"; }, function () { return "Follows the consensus"; }, "best10_rules"],
@@ -3660,7 +3660,7 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
     rbtn.addEventListener("click", function () { window.open("https://t.me/" + bot + "?start=s" + PCODE[sec] + "_X", "_blank"); });
     var b3 = block("Reset & help", "", el("div", { cls: "panel" }, [rbtn,
       el("p", { cls: "note", style: "margin:8px 0" }, [resettable.length || npk || nx
-        ? "Every setting changed here for " + a.label + " goes back to config.ini (" + resettable.length + " now)" + (npk || nx ? " and Best of 10 goes back to the weekly top " + topN + " (your channels and exclusions cleared)" : "") + ". Trading on/pause stays as it is. Confirm in Telegram."
+        ? "Every setting changed here for " + a.label + " goes back to config.ini (" + resettable.length + " now)" + (npk || nx ? " and Best of 10 goes back to the top " + topN + " (your channels and exclusions cleared)" : "") + ". Trading on/pause stays as it is. Confirm in Telegram."
         : "Nothing to reset: " + a.label + " already uses the default settings."]),
       el("p", { cls: "note", text: "First time? Send /start to " + (bot ? "@" + bot : "the tracker’s bot") + " in Telegram; the admin links you to your account. In Telegram you can also use /settings, /pause, /resume and /reset." })]));
     b3.id = "set-help"; v.appendChild(b3);
