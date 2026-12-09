@@ -1725,7 +1725,9 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
     var sumNow = el("div", { style: "margin-top:8px" });
     if (effNow) {
       var why = {}; Object.keys(outNow).forEach(function (g) { var w = String(outNow[g] || "out").split(":")[0]; (why[w] = why[w] || []).push(g); });
-      var waN = spToday.filter(function (g) { return effNow.indexOf(g) < 0; });
+      // a WhatsApp group paused by the mid-week check (9 Dec 2026: checked every pass like any channel) isn't copied
+      var waN = spToday.filter(function (g) { return effNow.indexOf(g) < 0 && !pzd[g]; });
+      spToday.forEach(function (g) { if (pzd[g] && !(g in outNow)) (why.paused = why.paused || []).push(g); });
       sumNow.appendChild(el("div", { style: "font-weight:600" }, ["Copied right now on " + who + ": " + (effNow.length + waN.length) + " channel" + (effNow.length + waN.length === 1 ? "" : "s")]));
       sumNow.appendChild(el("div", { cls: "note" }, [PS ? SESS.map(function (x) { return x + ": " + (((PS.pairs || {})[x] || []).join(", ") || "none"); }).join(" · ") +
           (waN.length ? " · every session: " + waN.map(function (g) { return g + " (WhatsApp group today)"; }).join(", ") : "")
@@ -1747,8 +1749,8 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
       var waLine = (DATA.liveaccounts || []).map(function (a) { var st = a.best10 && !a.best10.off && a.best10.special_today;
         return a.label + ": " + (((st && st.grp) || []).join(", ") || "none"); }).join(" · ");
       sumSplit.appendChild(el("div", { style: "font-weight:600" }, ["WhatsApp groups today (they move on to the next account every midnight Nairobi)"]));
-      sumSplit.appendChild(el("div", { cls: "note" }, [(waLine || "no live account reports one yet") + ". Each is copied with every TP (100 pips when no SL is posted), on top of the account’s own channels, " +
-        "under the same channel rules as every channel: muting, blacklisting, the mid-week pause and the day-losses stop (since 9 Dec 2026). Never, sessions and buys / sells in the list below work on them as on any channel; “+ Add” copies one every day on this account."]));
+      sumSplit.appendChild(el("div", { cls: "note" }, [(waLine || "no live account reports one yet") + ". Each is copied with every TP within the per-channel cap (100 pips when no SL is posted), on top of the account’s own channels, " +
+        "under the same channel rules as every channel: muting, blacklisting, the mid-week pause (checked all the time) and the day-losses stop (since 9 Dec 2026). Never, sessions and buys / sells in the list below work on them as on any channel; “+ Add” copies one every day on this account."]));
     }
     if (SP && SP.shares) {
       var mineSplit = by === "Weekly split (Claude)";
@@ -1793,7 +1795,7 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
          dd.sell ? el("span", { cls: dd.sell.r > 0 ? "win" : dd.sell.r < 0 ? "loss" : "", text: "S" + signed(dd.sell.r, 0) }) : "S –"]);
       var st = statusOf(g), note = noteOf(g, x, it.ok);
       var xb = el("span", { cls: "badge extra", style: "display:none" });
-      var waTip = "WhatsApp group: every TP copied, no SL posted = 100 pips, the same channel rules as every channel (muting, blacklisting, the mid-week pause, the day-losses stop). " +
+      var waTip = "WhatsApp group: every TP copied within the per-channel cap, no SL posted = 100 pips, the same channel rules as every channel (muting, blacklisting, the mid-week pause, the day-losses stop). " +
         "They are shared out daily amongst the live accounts trading Best of 10; they move on at midnight Nairobi." +
         (spWho[g] ? " Today: " + spWho[g].join(", ") + "." : "");
       var nameCell = el("td", { cls: "wrap" }, [el("strong", { text: g }), st ? el("span", { cls: st.cls, title: st.note, text: st.badge }) : null,
@@ -1877,7 +1879,7 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
         b.xb.className = "badge extra" + (isEx ? "" : " off");
         b.xb.title = ci >= 0 ? "Strong candidate #" + (ci + 1) + (isEx ? ": copied as Extra" : xon ? ": beyond this account’s " + k : ": Extra not ticked") : "";
         b.act.disabled = !isX && (isTop || isEx || wa) && !want[g];
-        b.act.textContent = isX ? "Allow" : wa && !want[g] ? "WA today" : isTop && !want[g] ? (psOn() && psStand(g) ? "Stand-in" : "In top " + N) : isEx && !want[g] ? "Extra" : pick ? "✓ Added" : sti ? "Stand-in" : "+ Add";
+        b.act.textContent = isX ? "Allow" : wa && !want[g] ? (pzd[g] ? "WA paused" : "WA today") : isTop && !want[g] ? (psOn() && psStand(g) ? "Stand-in" : "In top " + N) : isEx && !want[g] ? "Extra" : pick ? "✓ Added" : sti ? "Stand-in" : "+ Add";
         b.act.className = "sesb act" + (copied ? " on" : "");
         b.act.title = isX ? "Allow " + g + " again" : wa && !want[g] ? g + " is this account’s WhatsApp group today (they move on at midnight Nairobi). Use Never to leave it out on this account." :
           sti ? g + " is copied right now as a stand-in for a picked channel that is paused, muted or blacklisted; it stops when that channel is back. Click to add it as one of your channels, or use Never to leave it out." :
