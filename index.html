@@ -1578,7 +1578,7 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
     // a live account's own weekly ranking when its Best of 10 runs (26 Nov 2026); else the Sandbox's (the same rules)
     var ranked = tgt && (tgt.ranking || []).length ? tgt.ranking.slice() : (B.ranking || []).map(function (r) { return r.grp; });
     var stand = (B.standins || []).map(function (r) { return r.grp; });
-    var N = tgt ? (+tgt.topN || 10) : (ranked.length || 10), topList = ranked.slice(0, N);
+    var N = tgt ? (+tgt.topN || 10) : (ranked.length || 10), topList = ranked.slice(0, N), wkTop = topList;
     // 9 Dec 2026 (Arnold: "If we are having ranking per session, why are all sessions copied for selected channels?"): with
     // the per-session ranking in force (Top N ticked, no channels of one's own) "the top N" is EACH SESSION's top N, each
     // channel copied only in the session(s) where it holds a place or stands in for one that is out: the list says where
@@ -1605,8 +1605,12 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
     var candRow = {}; (B.candidates || []).forEach(function (r) { candRow[r.grp] = r; });
     var K = function () { var k = tgt && tgt.extraK ? tgt.extraK() : B.extra_k; return Math.max(0, Math.min(10, +k || 0)); };
     var extrasNow = function () { return xon ? cands.filter(function (g) { return !wantX[g]; }).slice(0, K()) : []; };
-    var inTop = function (g) { return top && topList.indexOf(g) >= 0; };
-    var psOn = function () { return !!PS && top && !mine; };   // with channels of one's own added, the weekly top N is copied (best3: picks + top)
+    // 9 Dec 2026 (Arnold: "Doesnt work for Top 10 +...My channels", then "Yes, keep per session"): with the top N on, the
+    // per-session ranking holds whether or not channels of one's own are added (best3 adds the picks to it, each pick in
+    // every session); before, adding a channel switched the account to the weekly top N in every session
+    var psOn = function () { return !!PS && top; };
+    var topNow = function () { return PS && !psOn() ? wkTop : topList; };   // the top N copied with this choice
+    var inTop = function (g) { return top && topNow().indexOf(g) >= 0; };
     // 1 Dec 2026, the WhatsApp groups ("WA ..." channels; owner: "the split we did to attach them automatically and rotate
     // every 00:00", "just like we do with Best of 10..to ease manual interventions"): each live account copies one a day
     // (moving on at midnight Nairobi), the Sandbox all; in the list like any channel: Never, sessions and buys / sells work
@@ -1647,7 +1651,7 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
       return x.join("; "); };
     var describe = function (t, xo, k, n, x) {
       var p = [];
-      if (t) p.push(PS && !n ? "each session’s top " + N : "the top " + N);
+      if (t) p.push(PS ? "each session’s top " + N : "the top " + N);
       if (xo) p.push(k + " extra");
       if (n) p.push(n + " channel" + (n === 1 ? "" : "s") + " of your own");
       return (p.join(" + ") || "nothing") + (x ? ", " + x + " never copied" : "");
@@ -1706,11 +1710,10 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
       var k = K(), p = [];
       if (top && psOn()) p.push("each session’s " + N + " best channels on what they posted in that session over the last 28 days, each copied ONLY in the session(s) where it holds a place " +
         "(lit below; a muted, blacklisted, paused or Never one gives its place to that session’s next best, shown as Stand-in)");
-      else if (top) p.push("this week’s " + N + " best channels, re-ranked every Monday (a muted, blacklisted, paused or Never one is replaced by the next best)" +
-        (PS && mine ? " — with channels of your own added, this weekly top " + N + " is copied instead of the per-session ranking" : ""));
+      else if (top) p.push("this week’s " + N + " best channels, re-ranked every Monday (a muted, blacklisted, paused or Never one is replaced by the next best)");
       if (xon) p.push(k ? "the " + k + " strong candidates (“Extra”): the best " + (B.extra_weeks || 8) + "-week records outside the top " + N + " (positive, 8+ signals), worked out every week" :
         "the strong candidates (“Extra”), but this account’s number is 0: set it under Strategies, “Strong candidates (extra)”" + (tgt ? "" : " (the Sandbox: best3.ini extra_channels)"));
-      if (mine) p.push("the channels you add below, kept whatever the ranking");
+      if (mine) p.push("the channels you add below, kept whatever the ranking" + (top && psOn() ? ", each in every session (or the sessions you set for it)" : ""));
       return "Copies " + (p.join("; plus ") || "nothing") + ". Sessions and buys/sells can be set for any copied channel in the list.";
     };
     var tabBtns = TABS.map(function (m) {
@@ -1840,7 +1843,7 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
         b.textContent = TABS[i][0].replace("Extra", "Extra (" + k + ")"); });
       modeHelp.textContent = HELP();
       // summary
-      var tops = top ? topList.filter(function (g) { return !wantX[g]; }) : [], outTop = top ? topList.filter(function (g) { return wantX[g]; }) : [];
+      var tops = top ? topNow().filter(function (g) { return !wantX[g]; }) : [], outTop = top ? topNow().filter(function (g) { return wantX[g]; }) : [];
       var extra = ex.filter(function (g) { return tops.indexOf(g) < 0; });
       var own = n.filter(function (g) { return tops.indexOf(g) < 0 && extra.indexOf(g) < 0; });
       var waNow = spToday.filter(function (g) { return isWA(g) && own.indexOf(g) < 0; });   // the WhatsApp group(s) of the day (1 Dec 2026)
@@ -1853,7 +1856,7 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
       var chip = function (g, label, cls2, rm) { var l = limText(g);
         sumChips.appendChild(el("span", { cls: "chip" + (cls2 ? " " + cls2 : "") }, [label + (l ? " (" + l + ")" : ""),
           rm ? el("button", { type: "button", "aria-label": "Remove " + g, title: "Remove", on: { click: rm } }, ["✕"]) : null])); };
-      tops.forEach(function (g) { chip(g, psOn() ? g + " (" + psText(g) + ")" : "#" + (topList.indexOf(g) + 1) + " " + g, n.indexOf(g) >= 0 ? "add" : ""); });
+      tops.forEach(function (g) { chip(g, psOn() ? g + " (" + psText(g) + ")" : "#" + (topNow().indexOf(g) + 1) + " " + g, n.indexOf(g) >= 0 ? "add" : ""); });
       extra.forEach(function (g) { chip(g, "Extra " + g, "xtra", function () { wantX[g] = 1; update(); }); });
       own.forEach(function (g) { chip(g, "+ " + g, "add", function () { delete want[g]; update(); }); });
       waNow.forEach(function (g) { chip(g, "WA today " + g, "add", function () { wantX[g] = 1; update(); }); });
@@ -1899,7 +1902,7 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
         b.side.disabled = !copied; b.side.className = "sesb" + (copied ? " on" : "");
         b.sideLab.textContent = d === "buy" ? "Buys only" : d === "sell" ? "Sells only" : "Buys + sells";
         b.tr.className = copied ? "in" : isX ? "never" : "";
-        var vis = (!q || g.toLowerCase().indexOf(q) >= 0) && (filt === "all" || filt === "copied" && copied || filt === "top" && topList.indexOf(g) >= 0 ||
+        var vis = (!q || g.toLowerCase().indexOf(q) >= 0) && (filt === "all" || filt === "copied" && copied || filt === "top" && topNow().indexOf(g) >= 0 ||
           filt === "extra" && ci >= 0 || filt === "mine" && pick || filt === "qual" && b.ok || filt === "never" && isX);
         b.tr.style.display = vis ? "" : "none";
         if (vis) shownN++;
@@ -2168,6 +2171,10 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
       // channels picked by hand on the Settings tab (23 Nov 2026, Arnold: "Picked from live 1. Why do we have this yet we
       // selected only 3"): the block names them instead of the ranking; older rows of other channels say so
       var pk = bb.picked && bb.picked.length ? bb.picked : null;
+      // 9 Dec 2026: with "top 10 + my channels" the ranking is copied too (per session where it runs), the picks added in
+      // every session: pkAdd = those picks, and the block lists the ranking's channels with them (pk = picks only)
+      var pkAdd = pk && k[0] === "best10" && (((DATA.top50 || {}).accounts || {})[lt.section] || {}).top === true ? pk : null;
+      if (pkAdd) pk = null;
       // 2 Dec 2026 (Arnold: "Why does technical pips appear here yet it is not among copied channels?"): since 26 Nov a
       // paused / muted / blacklisted pick sits out and a stand-in (this account's reserves from the weekly split) takes its
       // place, unless the account's "Safety rules on picked channels" is off; the WhatsApp group of the day comes on top
@@ -2189,8 +2196,9 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
                 "; last week’s ranking isn’t used). Copied right now: " + (effNow.concat(spToday.filter(function (g) { return effNow.indexOf(g) < 0; }).map(function (g) { return g + " (WhatsApp group today)"; })).join(", ") || "none")
               : " (only these are copied, whatever their ranking, the channel rules or the mid-week pause; last week’s ranking isn’t used)")
           : bb.per_session ? "This week’s channels, each session’s own (per-session ranking, copied only in that session): " +   // 9 Dec 2026
-            SESS.map(function (x) { return x + ": " + (((bb.per_session.pairs || {})[x] || []).join(", ") || "none"); }).join("; ")
-          : "This week’s channels: " + ((bb.ranking || []).join(", ") || "none")) +
+            SESS.map(function (x) { return x + ": " + (((bb.per_session.pairs || {})[x] || []).join(", ") || "none"); }).join("; ") +
+            (pkAdd ? ". Plus the channels picked by hand, in every session: " + pickedText(lt.section, pkAdd) : "")
+          : "This week’s channels: " + ((bb.ranking || []).join(", ") || "none") + (pkAdd ? ". Plus the channels picked by hand: " + pickedText(lt.section, pkAdd) : "")) +
         (pnk.length && !pk ? " (" + pnk.map(function (g) { return g + ": " + pn[g]; }).join("; ") + ")" : "") +
         ". Closed: " + b3d.length + ", win rate " + winRate(b3d) + ", net " + (b3d.length ? money(b3net) : "–") +
         ". Running profit of open positions shows in MT5." + (ps ? " Paused: a channel under its win-rate floor this week isn’t copied; its signals are tracked here as if they were trading (status Paused, the would-be result in brackets): " + ps + "." : ""),
@@ -3680,7 +3688,7 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
         ranking: (a.best10 && !a.best10.off && a.best10.ranking) || [],   // the account's own weekly top N (26 Nov 2026)
         effective: a.best10 && !a.best10.off ? a.best10.effective : null, out: (a.best10 && a.best10.out) || {},   // what it copies right now (27 Nov 2026)
         special: a.best10 && !a.best10.off ? ((a.best10.special_today || {}).grp || []) : [],   // its WhatsApp group(s) of the day (1 Dec 2026)
-        perSession: a.best10 && !a.best10.off && !(ap.picked || []).length ? (a.best10.per_session || null) : null,   // its per-session lists (9 Dec 2026)
+        perSession: a.best10 && !a.best10.off ? (a.best10.per_session || null) : null,   // its per-session lists (9 Dec 2026; used with the top 10 on, picks or not)
         pause_log: a.best10 && !a.best10.off ? a.best10.pause_log : null, week: a.best10 && a.best10.week,
         onDraft: function (st) { pk = st; if (settingsReady) update(); } });
       lastK = +want.best10_extra;
