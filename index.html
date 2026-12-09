@@ -1870,8 +1870,11 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
       var shownN = 0;
       boxes.forEach(function (b) {
         var g = b.g, isX = !!wantX[g], isTop = inTop(g), isEx = ex.indexOf(g) >= 0, pick = !!want[g] && !isX && (mine || SPEC.indexOf(g) >= 0), wa = isWA(g);
-        // 2 Dec 2026: copied right now as a stand-in for a paused / muted / blacklisted pick (the account's own list)
-        var sti = !isX && !isTop && !isEx && !want[g] && !wa && !!effNow && effNow.indexOf(g) >= 0;
+        // 2 Dec 2026: copied right now as a stand-in for a paused / muted / blacklisted pick (the account's own list).
+        // 9 Dec 2026 (Arnold: "Just refreshed..why are all sesions selcted again!"): only while the tab in force is kept;
+        // with another tab chosen and not sent (e.g. My channels only) what the account copies now through its ranking
+        // isn't a stand-in of that choice, and showing it as "Stand-in" lit in every session read as "all sessions copied"
+        var sti = !isX && !isTop && !isEx && !want[g] && !wa && !!effNow && effNow.indexOf(g) >= 0 && top === curTop && mine === curMine;
         var copied = !isX && (isTop || isEx || pick || wa || sti);
         var ci = cands.indexOf(g);
         b.xb.style.display = ci >= 0 ? "" : "none";
