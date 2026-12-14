@@ -177,6 +177,10 @@ table.b10t tr.never td:first-child { opacity: 1; box-shadow: inset 3px 0 0 var(-
 .chip.xtra { background: #E3ECF7; color: #2D5C8E; font-weight: 600; }
 @media (prefers-color-scheme: dark) { .badge.extra, .chip.xtra { background: #1E2E42; color: #9DC1EA; } }
 .sesb.never.on { background: var(--loss-soft); border-color: var(--loss); color: var(--loss); font-weight: 600; }
+/* 14 Dec 2026: a session set by the owner in place of the per-session ranking's (added: dashed gold, taken away: dashed) */
+.sesb.own { border-style: dashed; border-color: var(--gold); }
+.sesb.reset { border: 0; background: none; color: var(--gold); text-decoration: underline; padding: 1px 2px; }
+.sesf { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .btnp { font: inherit; font-size: 14px; font-weight: 600; padding: 7px 16px; border-radius: 8px; border: 1px solid var(--gold); background: var(--gold); color: var(--surface); cursor: pointer; white-space: nowrap; }
 .btns { font: inherit; font-size: 14px; padding: 7px 14px; border-radius: 8px; border: 1px solid var(--rule-strong); background: var(--surface); color: var(--ink); cursor: pointer; white-space: nowrap; }
 .btnp:disabled, .btns:disabled { opacity: .45; cursor: default; }
@@ -415,7 +419,9 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
     var out = {};
     (log || []).forEach(function (e) {
       if (week && e.week !== week) return;
-      var t = (e.event === "back" ? "back " : "paused ") + when(e.at) + (e.win == null ? "" : " (" + Math.round(e.win * 100) + "% of " + e.n + ")");
+      // e.session (14 Dec 2026): paused / back in that session only (the per-session pause)
+      var t = (e.event === "back" ? "back " : "paused ") + (e.session ? "in " + e.session + " " : "") + when(e.at) + (e.win == null ? "" : " (" + Math.round(e.win * 100) + "% of " + e.n + ")") +
+        (e.note ? " (" + e.note + ")" : "");   // e.note: e.g. "judged per session from now" (best3.hand_over_pauses)
       out[e.grp] = out[e.grp] ? out[e.grp] + "; " + t : t;
     });
     return out;
@@ -1413,23 +1419,36 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
       var why = String(st.why || "").replace(/^(blacklisted|muted):\s*/i, "");
       if (st.status === "blacklisted") return { badge: "Blacklisted", cls: "badge", note: "Blacklisted, not copied: " + why };
       if (st.status === "muted") return { badge: "Muted", cls: "badge", note: "Muted for 24 h, not copied: " + why };
+      if (st.status !== "folder") return null;   // 14 Dec 2026: held back in some session only ("sessions"): the per-session list shows it
       return { badge: st.folder || "Blacklist", cls: "badge folder", note: "In the " + (st.folder || "Blacklist") + " folder (still copied): " + why };
     };
+    if (b.per_session_out_s) {   // 14 Dec 2026: this strategy judges the channel rules per session: its badges say where
+      var wholeOf = statusOf;
+      statusOf = function (g) { var o = sesStatusOf(g); return o === undefined ? wholeOf(g) : o; };
+    }
     // the mid-week check's pause (23 Nov 2026, Arnold: "How come no.5 doesnt have a button like no. 10 as both of them are
-    // paused?"): a Paused badge next to Muted / Blacklisted, from the week's last pause event (picked channels are never paused)
-    var pausedNow = {};
+    // paused?"): a Paused badge next to Muted / Blacklisted, from the week's last pause event (picked channels are never paused).
+    // 14 Dec 2026: a pause in one session (e.session, the per-session pause) is kept apart from the others: "Paused · Lon"
+    var pausedNow = {}, pzLab = {}, pzOne = {};
     if (!picked) (b.pause_log || []).forEach(function (e) {
       if (b.week && e.week !== b.week) return;
-      if (e.event === "back") delete pausedNow[e.grp];
-      else pausedNow[e.grp] = "Paused by the mid-week check " + when(e.at) + (e.win == null ? "" : ": " + Math.round(e.win * 100) + "% of its " + e.n + " closed positions won this week") +
-        (e.resume ? "; copied again once back at " + Math.round(e.resume * 100) + "%" : "") + ". Tracked as if trading, not copied.";
+      var k = e.grp + "|" + (e.session || "");
+      if (e.event === "back") delete pzOne[k];
+      else pzOne[k] = e;
+    });
+    Object.keys(pzOne).forEach(function (k) {
+      var e = pzOne[k], inn = e.session ? " in " + e.session : "", its = e.session ? e.session + " " : "";
+      var t = "Paused" + inn + " by the mid-week check " + when(e.at) + (e.win == null ? "" : ": " + Math.round(e.win * 100) + "% of its " + e.n + " closed " + its + "positions won this week") +
+        (e.resume ? "; copied again" + inn + " once back at " + Math.round(e.resume * 100) + "%" : "") + ". Tracked as if trading, not copied" + inn + ".";
+      pausedNow[e.grp] = pausedNow[e.grp] ? pausedNow[e.grp] + " " + t : t;
+      (pzLab[e.grp] = pzLab[e.grp] || []).push(e.session ? SESS_SHORT[e.session] || e.session : "");
     });
     var chanCell = function (g) {
-      var st = statusOf(g), nw = newNote(g), pz = pausedNow[g];
+      var st = statusOf(g), nw = newNote(g), pz = pausedNow[g], pl = (pzLab[g] || []).filter(Boolean);
       if (!st && !nw && !pz) return g;
       return el("span", null, [document.createTextNode(g), nw ? el("span", { cls: "badge new", title: nw, text: "New" }) : null,
         st ? el("span", { cls: st.cls, title: st.note, text: st.badge }) : null,
-        pz ? el("span", { cls: "badge paused", title: pz, text: "Paused" }) : null].filter(Boolean));
+        pz ? el("span", { cls: "badge paused", title: pz, text: "Paused" + (pl.length && pl.length === (pzLab[g] || []).length ? " · " + pl.join(", ") : "") }) : null].filter(Boolean));
     };
     var rk = rkIn.map(function (x) {
       var r = x.r, i = x.i, c = cw[r.grp], o = ours(r.grp);
@@ -1500,7 +1519,7 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
   // linked account owner taps Apply, and the Sandbox copies only those channels from its next pass.
   // the ticks not sent yet survive the page's automatic refresh (this tab only; per list: the Sandbox or a live
   // account; dropped when the top 50 changes)
-  var PCODES = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKL";   // picks.CODES: side * 16 + session bits
+  var PCODES = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNO";   // picks.CODES: side * 16 + session bits; M / N / O = every session set on purpose (14 Dec 2026)
   var SESS = ["Asia", "London", "London + New York", "New York"], SESS_SHORT = { "Asia": "Asia", "London": "Lon", "London + New York": "Lon+NY", "New York": "NY" };
   var SESS_NBO_SHORT = { "Asia": "01:00–10:00", "London": "10:00–15:00", "London + New York": "15:00–20:00", "New York": "20:00–01:00" };
   var SESS_NBO = { "Asia": " 22:00–07:00, Nairobi 01:00–10:00", "London": " 07:00–12:00, Nairobi 10:00–15:00", "London + New York": " 12:00–17:00, Nairobi 15:00–20:00", "New York": " 17:00–22:00, Nairobi 20:00–01:00" };
@@ -1515,7 +1534,7 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
     var p = ((DATA.top50 || {}).accounts || {})[sec] || {}, ss = p.sessions || {}, sd = p.sides || {};
     return (names || p.picked || []).map(function (g) {
       var x = [];
-      if (ss[g] && ss[g].length) x.push(ss[g].join(", ") + " only");
+      if (ss[g] && ss[g].length && ss[g].length < SESS.length) x.push(ss[g].join(", ") + " only");   // all four (14 Dec 2026) = every session
       if (sd[g] === "buy" || sd[g] === "sell") x.push(sd[g] + "s only");
       return g + (x.length ? " (" + x.join("; ") + ")" : "");
     }).join(", ");
@@ -1526,7 +1545,22 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
     var why = String(st.why || "").replace(/^(blacklisted|muted):\s*/i, "");
     if (st.status === "blacklisted") return { badge: "Blacklisted", cls: "badge", note: "Blacklisted, not copied: " + why };
     if (st.status === "muted") return { badge: "Muted", cls: "badge", note: "Muted for 24 h, not copied: " + why };
+    if (st.status !== "folder") return null;   // 14 Dec 2026: held back in some session only ("sessions"; b10Picker shows it)
     return { badge: st.folder || "Blacklist", cls: "badge folder", note: "In the " + (st.folder || "Blacklist") + " folder (still copied): " + why };
+  }
+  // 14 Dec 2026 (Arnold: "Pausing and blacklisting should be assessed at session level for fairness"): the badge for an
+  // account whose Best of 10 judges the channel rules per session: muted / blacklisted only in the sessions where the
+  // channel's own signals there fail (the tracker's per-session report, chan_status[g].sessions); null = held back in no
+  // session; undefined = use the whole-record badge (your own blacklist, the Telegram folder, or a report without sessions)
+  function sesStatusOf(g) {
+    var st = (DATA.chan_status || {})[g];
+    if (!st || !st.sessions || st.status === "folder" || /^on your blacklist/i.test(st.why || "")) return undefined;
+    var ss = st.sessions, ks = SESS.filter(function (x) { return ss[x]; });
+    if (!ks.length) return null;   // held back on its whole record only: copied where it holds a place
+    var bl = ks.some(function (x) { return ss[x].status === "blacklisted"; });
+    return { badge: (bl ? "Blacklisted" : "Muted") + " · " + ks.map(function (x) { return SESS_SHORT[x]; }).join(", "), cls: "badge",
+      note: ks.map(function (x) { return String(ss[x].why || ss[x].status); }).join("; ") + ". Held back only in " + (ks.length === 1 ? "that session" : "those sessions") +
+        " (judged on its signals there); its other sessions are judged on their own." };
   }
   // Best of 10's channel builder (26 Nov 2026; 27 Nov 2026: Arnold, "a tab here to ease filtering..like Best of 10 + Extra
   // + my channesls", "The extra is dependent on what an account selects in the settings", "While the ranking is
@@ -1583,7 +1617,16 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
     // the per-session ranking in force (Top N ticked, no channels of one's own) "the top N" is EACH SESSION's top N, each
     // channel copied only in the session(s) where it holds a place or stands in for one that is out: the list says where
     // (Asia #2 · Lon+NY #1) and lights only those sessions. PS: {pairs: {session: [copied now]}, out, ranks: {session: [by place]}}
-    var PS = tgt ? (tgt.perSession || null) : (B.per_session ? { pairs: B.per_session, out: B.per_session_out || {}, ranks: {} } : null);
+    var PS = tgt ? (tgt.perSession || null) : (B.per_session ? { pairs: B.per_session, out: B.per_session_out || {}, out_s: B.per_session_out_s || null, ranks: {} } : null);
+    // 14 Dec 2026 (Arnold: "Pausing and blacklisting should be assessed at session level for fairness"): an account whose
+    // Best of 10 judges the pause and the channel rules per session (its export carries out_s) shows a channel muted /
+    // blacklisted only in the sessions where its own signals there fail (the tracker's per-session report); your own
+    // blacklist and the Telegram folder stay as they are
+    var sesRules = !!(PS && PS.out_s);
+    if (sesRules) {
+      var wholeStatus = statusOf;
+      statusOf = function (g) { var o = sesStatusOf(g); return o === undefined ? wholeStatus(g) : o; };
+    }
     var psBits = {}, psPlace = {};
     if (PS) {
       var psBest = {};
@@ -1624,12 +1667,20 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
     var names = function () { return mine ? rows.filter(function (r) { return want[r.grp] && !wantX[r.grp]; }).map(function (r) { return r.grp; }) : []; };
     var excl = function () { return rows.filter(function (r) { return wantX[r.grp]; }).map(function (r) { return r.grp; }); };
     var goneP = cur.filter(function (g) { return !(g in rowIx); }), goneX = curX.filter(function (g) { return !(g in rowIx); });
-    var limited = function (g) { return bitsOf(g) !== 15 || !!sideOf(g); };
+    // 14 Dec 2026 (Arnold: "could we allow editing rights? Currently, in the copied channels we cant overwrite the sessions
+    // selected by the code"): a channel copied through the per-session ranking starts lit in the sessions it holds a place
+    // in (autoBits); clicking any session sets its own list, which REPLACES the ranking's (best3), and lighting exactly
+    // the ranking's sessions again goes back to them (nothing saved). wantS[g] = 15 on such a channel = every session set
+    // on purpose (link codes M / N / O: plain "every session" means not set). Any other copied channel: 15 = not set.
+    var autoBits = function (g) { return psOn() && inTop(g) && !want[g] && !isWA(g) ? (psBits[g] || 0) : 15; };
+    var effBits = function (g) { return g in wantS ? wantS[g] & 15 : autoBits(g); };
+    var ownSes = function (g) { return g in wantS && (wantS[g] & 15) !== autoBits(g); };   // set, and not what it would be anyway
     var mask = function () {   // the /start payload (picks.encode with extras / limit_only): z<code><flags><fp>_<codes>_<mask>
       var nm = names(), ex = excl(), bytes = [], digits = "";
       for (var i = 0; i < Math.ceil(rows.length / 8); i++) bytes.push(0);
       rows.forEach(function (r, i) {
-        var g = r.grp, code = PCODES.charAt((sideOf(g) === "buy" ? 16 : sideOf(g) === "sell" ? 32 : 0) + bitsOf(g));
+        var g = r.grp, sk = sideOf(g) === "buy" ? 1 : sideOf(g) === "sell" ? 2 : 0;
+        var code = g in wantS && (wantS[g] & 15) === 15 && autoBits(g) !== 15 ? PCODES.charAt(48 + sk) : PCODES.charAt(sk * 16 + bitsOf(g));
         if (ex.indexOf(g) >= 0) { bytes[i >> 3] |= 1 << (i & 7); digits += "0"; }
         else if (nm.indexOf(g) >= 0) { bytes[i >> 3] |= 1 << (i & 7); digits += code; }
         else if (limKey(g) !== curLim(g)) { bytes[i >> 3] |= 1 << (i & 7); digits += "-" + code; }   // a changed limit on a channel not added (the bot keeps the others as saved)
@@ -1637,16 +1688,18 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
       var m = btoa(String.fromCharCode.apply(null, bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
       return "z" + (tgt ? String(PCODE[tgt.sec]) : "0") + String((top ? 1 : 0) + (xon ? 2 : 0)) + T.fp + "_" + digits + "_" + m;
     };
-    var limKey = function (g) { return bitsOf(g) + ":" + sideOf(g); };
-    var curLim = function (g) { return (g in curSess ? curSess[g] : 15) + ":" + (curSide[g] || ""); };
+    // "a" = no sessions saved (14 Dec 2026: every session set on purpose differs from not set, see autoBits)
+    var limKey = function (g) { return (g in wantS ? String(wantS[g] & 15) : "a") + ":" + sideOf(g); };
+    var curLim = function (g) { return (g in curSess ? String(curSess[g]) : "a") + ":" + (curSide[g] || ""); };
     var same = function () {
       var n = names(), c = curMine ? cur.filter(function (g) { return g in rowIx; }) : [], x = excl(), cx = curX.filter(function (g) { return g in rowIx; });
       if (top !== curTop || xon !== curXon || n.length !== c.length || x.length !== cx.length) return false;
       if (!n.every(function (g) { return c.indexOf(g) >= 0; }) || !x.every(function (g) { return cx.indexOf(g) >= 0; })) return false;
       return rows.every(function (r) { return limKey(r.grp) === curLim(r.grp); });
     };
-    var limText = function (g) { var b = bitsOf(g), d = sideOf(g), x = [];
-      if (b !== 15) x.push(SESS.filter(function (y, k) { return b >> k & 1; }).map(function (y) { return SESS_SHORT[y]; }).join(", ") || "no session");
+    var limText = function (g) { var b = effBits(g), d = sideOf(g), x = [];
+      if (ownSes(g)) x.push((autoBits(g) !== 15 ? "sessions set: " : "") + (b === 15 ? "every session" :
+        SESS.filter(function (y, k) { return b >> k & 1; }).map(function (y) { return SESS_SHORT[y]; }).join(", ") || "no session"));
       if (d) x.push(d + "s only");
       return x.join("; "); };
     var describe = function (t, xo, k, n, x) {
@@ -1658,7 +1711,12 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
     };
     // --- stats per channel: Best of 10's score, this week so far, last 28 days by session and side ---
     var pzd = {}, PL = tgt && tgt.pause_log ? tgt.pause_log : B.pause_log, PW = tgt && tgt.pause_log ? tgt.week : B.week;   // the account's own pauses (27 Nov 2026 audit: were the Sandbox's)
-    (PL || []).forEach(function (e) { if (!PW || e.week === PW) { if (e.event === "back") delete pzd[e.grp]; else pzd[e.grp] = e; } });
+    // pzS (14 Dec 2026, the per-session pause): {channel: {session: its pause event}}; pzd keeps the whole-week pauses
+    var pzS = {};
+    (PL || []).forEach(function (e) { if (!PW || e.week === PW) {
+      if (e.session) { var m = pzS[e.grp] || (pzS[e.grp] = {}); if (e.event === "back") delete m[e.session]; else m[e.session] = e; }
+      else if (e.event === "back") delete pzd[e.grp]; else pzd[e.grp] = e; } });
+    var pzSes = function (g) { return SESS.filter(function (x) { return (pzS[g] || {})[x]; }); };
     var fits = function (x) { return !!x && x.signals >= minSig && x.net > 0 && x.win >= minWin - 1e-9; };
     var wkStart = B.week ? new Date(Date.parse(B.week + "T00:00:00Z") - 4 * 3600e3).toISOString() : "", cw = {};
     (DATA.legs || []).forEach(function (l) {
@@ -1695,6 +1753,9 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
       if (stand.indexOf(g) >= 0) out.push("Stand-in on the Sandbox this week");
       if (pzd[g]) out.push("Paused by the mid-week check since " + when(pzd[g].at) + " (" + Math.round((pzd[g].win || 0) * 100) + "% of " + pzd[g].n + " then" +
         (cw[g] ? "; now " + pct(cw[g].w, cw[g].n) + " of " + cw[g].n : "") + "; copied again at " + Math.round((pzd[g].resume || 0.65) * 100) + "%)");
+      pzSes(g).forEach(function (x) { var e = pzS[g][x];   // 14 Dec 2026: paused in one session, still copied in the others
+        out.push("Paused in " + x + " by the mid-week check since " + when(e.at) + " (" + Math.round((e.win || 0) * 100) + "% of its " + e.n + " " + x +
+          " positions then; copied there again at " + Math.round((e.resume || 0.65) * 100) + "% or 0R); its other sessions are judged on their own"); });
       if (st) out.push(st.note.replace(/ \(still copied\)/, ""));
       if (!x) out.push("No closed signals " + (B.scores_basis || "last week"));
       else if (!ok) out.push(x.signals < minSig ? "Only " + x.signals + " signal" + (x.signals === 1 ? "" : "s") + " (the ranking needs " + minSig + ")" :
@@ -1708,8 +1769,8 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
       ["Top " + N + " + My channels", true, false, true], ["Extra + My channels", false, true, true], ["My channels only", false, false, true]];
     var HELP = function () {
       var k = K(), p = [];
-      if (top && psOn()) p.push("each session’s " + N + " best channels on what they posted in that session over the last 28 days, each copied ONLY in the session(s) where it holds a place " +
-        "(lit below; a muted, blacklisted, paused or Never one gives its place to that session’s next best, shown as Stand-in)");
+      if (top && psOn()) p.push("each session’s " + N + " best channels on what they posted in that session over the last 28 days, each copied in the session(s) where it holds a place " +
+        "(lit below; click its sessions to set your own instead; a muted, blacklisted, paused or Never one gives its place to that session’s next best, shown as Stand-in)");
       else if (top) p.push("this week’s " + N + " best channels, re-ranked every Monday (a muted, blacklisted, paused or Never one is replaced by the next best)");
       if (xon) p.push(k ? "the " + k + " strong candidates (“Extra”): the best " + (B.extra_weeks || 8) + "-week records outside the top " + N + " (positive, 8+ signals), worked out every week" :
         "the strong candidates (“Extra”), but this account’s number is 0: set it under Strategies, “Strong candidates (extra)”" + (tgt ? "" : " (the Sandbox: best3.ini extra_channels)"));
@@ -1771,7 +1832,15 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
     var FILTERS = [["all", "All " + rows.length], ["copied", "Copied"], ["top", "Top " + N], ["extra", "Extra"], ["mine", "My channels"], ["qual", "Would qualify"], ["never", "Never"]];
     var filtBtns = FILTERS.map(function (f) { return el("button", { type: "button", cls: "segb small", on: { click: function () { filt = f[0]; update(); } } }, [f[1]]); });
     var moreBox = el("input", { type: "checkbox", on: { change: function (e) { more = e.target.checked; update(); } } });
-    var tools = el("div", { cls: "tool" }, [search, el("div", { cls: "seg", style: "margin:0" }, filtBtns), el("label", { cls: "note" }, [moreBox, " More columns"])]);
+    // 14 Dec 2026 (Arnold: "in the settings, we should be able to filter by session in case I want a smaller view"): one
+    // session at a time: the channels copied in it, and the ones holding a place in its ranking (to light it again)
+    var sesF = "";
+    var placeIn = function (g, sn) { return (psPlace[g] || []).some(function (p) { return p[0] === sn; }); };
+    var sesFBtns = [""].concat(SESS).map(function (sn) {
+      return el("button", { type: "button", cls: "segb small", title: sn ? "Only the channels copied in " + sn + " (London time" + SESS_NBO[sn] + ")" + (PS ? ", and the ones holding a place in its ranking" : "") : "Every session",
+        on: { click: function () { sesF = sn; update(); } } }, [sn ? SESS_SHORT[sn] : "All sessions"]); });
+    var tools = el("div", { cls: "tool" }, [search, el("div", { cls: "seg", style: "margin:0" }, filtBtns),
+      el("div", { cls: "sesf", role: "group", "aria-label": "Filter by session" }, sesFBtns), el("label", { cls: "note" }, [moreBox, " More columns"])]);
     var boxes = [];
     var tbody = el("tbody", null, shown.map(function (it) {
       var r = it.r, x = it.x, g = r.grp, c = cw[g];
@@ -1782,13 +1851,19 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
         update(); } } });
       var nev = el("button", { type: "button", cls: "sesb never", title: "Never copy " + g + " on " + who + ", even when it ranks in the top " + N + " or is a strong candidate (the next best takes its place).",
         on: { click: function () { if (wantX[g]) delete wantX[g]; else { wantX[g] = 1; delete want[g]; } update(); } } }, ["Never"]);
+      var sesTip = [];
       var ses = SESS.map(function (sn, k) {
         var d = (s28[g] || {})[sn];
-        return el("button", { type: "button", cls: "sesb", title: sn + " (London time" + SESS_NBO[sn] + "): " + (d ? signed(d.r, 1) + "R from " + d.n + " position" + (d.n === 1 ? "" : "s") + ", " + pct(d.w, d.n) + " won, last 28 days" : "no closed positions in the last 28 days") +
-          ". Click to copy this channel in this session or not (any copied channel: top " + N + ", Extra or yours).",
-          on: { click: function () { var b = bitsOf(g) ^ (1 << k); if (b === 15) delete wantS[g]; else wantS[g] = b; update(); } } },
+        sesTip.push(sn + " (London time" + SESS_NBO[sn] + "): " + (d ? signed(d.r, 1) + "R from " + d.n + " position" + (d.n === 1 ? "" : "s") + ", " + pct(d.w, d.n) + " won, last 28 days" : "no closed positions in the last 28 days") +
+          ". Click to copy this channel in this session or not (any copied channel: top " + N + ", Extra or yours).");
+        // 14 Dec 2026: from what is lit now (the ranking's sessions until set); back to exactly the ranking's = not set
+        return el("button", { type: "button", cls: "sesb", title: sesTip[k],
+          on: { click: function () { var b = effBits(g) ^ (1 << k); if (b === autoBits(g)) delete wantS[g]; else wantS[g] = b; update(); } } },
           [SESS_SHORT[sn] + " ", d ? el("span", { cls: d.r > 0 ? "win" : d.r < 0 ? "loss" : "", text: signed(d.r, 0) }) : "–"]);
       });
+      var sesReset = el("button", { type: "button", cls: "sesb reset", style: "display:none", text: "↺ ranking’s sessions",
+        title: "Go back to the sessions where " + g + " holds a place in the per-session ranking (they follow the ranking again as it changes)",
+        on: { click: function () { delete wantS[g]; update(); } } });
       var dd = d28[g] || {}, sideTip = function (k, lab) { var d = dd[k]; return lab + ": " + (d ? signed(d.r, 1) + "R from " + d.n + " position" + (d.n === 1 ? "" : "s") + ", " + pct(d.w, d.n) + " won" : "none closed"); };
       var sideLab = el("span", { text: "Buys + sells" });
       var side = el("button", { type: "button", cls: "sesb", title: "Last 28 days, every TP. " + sideTip("buy", "Buys") + "; " + sideTip("sell", "Sells") +
@@ -1803,16 +1878,16 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
         (spWho[g] ? " Today: " + spWho[g].join(", ") + "." : "");
       var nameCell = el("td", { cls: "wrap" }, [el("strong", { text: g }), st ? el("span", { cls: st.cls, title: st.note, text: st.badge }) : null,
         r.special ? el("span", { cls: "badge new", title: waTip, text: "WA" + (spWho[g] ? " · " + spWho[g].join(", ") + " today" : "") }) : null,
-        it.t >= 0 ? (PS ? el("span", { cls: "badge new", title: "Its places in the per-session ranking (each session’s top " + N + " over the last 28 days); it is copied only in these sessions" +
+        it.t >= 0 ? (PS ? el("span", { cls: "badge new", title: "Its places in the per-session ranking (each session’s top " + N + " over the last 28 days); it is copied in these sessions unless you set its sessions (click them)" +
             (psStand(g) ? " (a stand-in there: a channel with a place is out)" : ""), text: psText(g) })
           : el("span", { cls: "badge new", title: "#" + (it.t + 1) + " in this week’s ranking", text: "Top " + N + " #" + (it.t + 1) })) : null, xb]);
       nameCell.title = note;
       var td = function (v, c2) { return el("td", c2 ? { cls: c2 } : null, [v == null ? "–" : typeof v === "object" ? v : String(v)]); };
-      var tr = el("tr", null, [el("td", { cls: "acts" }, [act, nev]), nameCell, el("td", null, ses), el("td", null, [side]),
+      var tr = el("tr", null, [el("td", { cls: "acts" }, [act, nev]), nameCell, el("td", null, ses.concat([sesReset])), el("td", null, [side]),
         td(x ? signed(x.score, 1) : "–", "num"), td(qCell(g), "num"), td(x ? rc(x.net) : "–", "num"), td(c ? rc(c.r) : "–", "num"), td(rc(r.net), "num"),
         td(x ? pct(Math.round(x.win * 100), 100) : "–", "num more"), td(x ? x.signals : "–", "num more"), td(c ? pct(c.w, c.n) : "–", "num more"),
         td(c ? Object.keys(c.ids).length : 0, "num more"), td(r.votes ? "Yes" : "No", "more"), el("td", { cls: "wrap note more", text: note })]);
-      boxes.push({ g: g, tr: tr, act: act, nev: nev, ses: ses, side: side, sideLab: sideLab, ok: it.ok, xb: xb });
+      boxes.push({ g: g, tr: tr, act: act, nev: nev, ses: ses, sesTip: sesTip, sesReset: sesReset, side: side, sideLab: sideLab, ok: it.ok, xb: xb });
       return tr;
     }));
     var head = ["Copy", "Channel", "Sessions (28-day R)", "Side (28-day R)", "Score", "Quality", "Last wk R", "This wk R", "28-day R", "Last wk win", "Last wk sig.", "This wk win", "This wk sig.", "Votes", "Note"];
@@ -1870,7 +1945,7 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
           el("button", { type: "button", "aria-label": "Allow " + g + " again", title: "Allow again", on: { click: function () { delete wantX[g]; update(); } } }, ["✕"])])); });
       }
       // rows
-      var shownN = 0;
+      var shownN = 0, sesN = [0, 0, 0, 0];
       boxes.forEach(function (b) {
         var g = b.g, isX = !!wantX[g], isTop = inTop(g), isEx = ex.indexOf(g) >= 0, pick = !!want[g] && !isX && (mine || SPEC.indexOf(g) >= 0), wa = isWA(g);
         // 2 Dec 2026: copied right now as a stand-in for a paused / muted / blacklisted pick (the account's own list).
@@ -1885,7 +1960,7 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
         b.xb.className = "badge extra" + (isEx ? "" : " off");
         b.xb.title = ci >= 0 ? "Strong candidate #" + (ci + 1) + (isEx ? ": copied as Extra" : xon ? ": beyond this account’s " + k : ": Extra not ticked") : "";
         b.act.disabled = !isX && (isTop || isEx || wa) && !want[g];
-        b.act.textContent = isX ? "Allow" : wa && !want[g] ? (pzd[g] ? "WA paused" : "WA today") : isTop && !want[g] ? (psOn() && psStand(g) ? "Stand-in" : "In top " + N) : isEx && !want[g] ? "Extra" : pick ? "✓ Added" : sti ? "Stand-in" : "+ Add";
+        b.act.textContent = isX ? "Allow" : wa && !want[g] ? (pzd[g] ? "WA paused" : pzSes(g).length ? "WA · paused " + pzSes(g).map(function (x) { return SESS_SHORT[x]; }).join(", ") : "WA today") : isTop && !want[g] ? (psOn() && psStand(g) ? "Stand-in" : "In top " + N) : isEx && !want[g] ? "Extra" : pick ? "✓ Added" : sti ? "Stand-in" : "+ Add";
         b.act.className = "sesb act" + (copied ? " on" : "");
         b.act.title = isX ? "Allow " + g + " again" : wa && !want[g] ? g + " is this account’s WhatsApp group today (they move on at midnight Nairobi). Use Never to leave it out on this account." :
           sti ? g + " is copied right now as a stand-in for a picked channel that is paused, muted or blacklisted; it stops when that channel is back. Click to add it as one of your channels, or use Never to leave it out." :
@@ -1894,20 +1969,33 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
           pick ? "Click to remove " + g : "Add " + g + " as one of your channels";
         b.nev.className = "sesb never" + (isX ? " on" : "");
         b.nev.setAttribute("aria-pressed", isX ? "true" : "false");
-        // per-session ranking (9 Dec 2026): a channel copied through it is lit only in the sessions it is copied in now
-        var psB = psOn() && isTop && !want[g] && !wa ? (psBits[g] || 0) : 15;
-        b.ses.forEach(function (s, k2) { var inS = psB >> k2 & 1, on = copied && inS && (bitsOf(g) >> k2 & 1); s.disabled = !copied || !inS;
-          s.className = "sesb" + (on ? " on" : ""); s.setAttribute("aria-pressed", on ? "true" : "false"); });
+        // per-session ranking (9 Dec 2026): a channel copied through it is lit in the sessions it is copied in now; since
+        // 14 Dec 2026 any session can be clicked: the owner's sessions replace the ranking's (dashed = differs from it)
+        var ab = autoBits(g), eb = effBits(g), psCh = ab !== 15, own = psCh && ownSes(g);
+        b.ses.forEach(function (s, k2) { var on = copied && !!(eb >> k2 & 1), rk = !!(ab >> k2 & 1);
+          s.disabled = !copied;
+          s.className = "sesb" + (on ? " on" : "") + (own && copied && on !== rk ? " own" : "");
+          s.setAttribute("aria-pressed", on ? "true" : "false");
+          s.title = b.sesTip[k2] + (psCh && copied ? (rk ? " It holds a place here in the per-session ranking." : " No place here in the per-session ranking.") +
+            (own ? (on !== rk ? (on ? " Set by you: copied here anyway." : " Set by you: not copied here.") : "") + " Your sessions replace the ranking’s for this channel; ↺ goes back to them." :
+              " Click to change: your sessions replace the ranking’s for this channel.") : ""); });
+        b.sesReset.style.display = own && copied ? "" : "none";
         var d = sideOf(g);
         b.side.disabled = !copied; b.side.className = "sesb" + (copied ? " on" : "");
         b.sideLab.textContent = d === "buy" ? "Buys only" : d === "sell" ? "Sells only" : "Buys + sells";
         b.tr.className = copied ? "in" : isX ? "never" : "";
+        var sk = SESS.indexOf(sesF);   // the session filter (14 Dec 2026): copied there, or holding a place in its ranking
+        SESS.forEach(function (sn, k3) { if (copied && eb >> k3 & 1) sesN[k3]++; });
         var vis = (!q || g.toLowerCase().indexOf(q) >= 0) && (filt === "all" || filt === "copied" && copied || filt === "top" && topNow().indexOf(g) >= 0 ||
-          filt === "extra" && ci >= 0 || filt === "mine" && pick || filt === "qual" && b.ok || filt === "never" && isX);
+          filt === "extra" && ci >= 0 || filt === "mine" && pick || filt === "qual" && b.ok || filt === "never" && isX) &&
+          (sk < 0 || copied && !!(eb >> sk & 1) || placeIn(g, sesF));
         b.tr.style.display = vis ? "" : "none";
         if (vis) shownN++;
       });
       filtBtns.forEach(function (fb, i) { fb.className = "segb small" + (FILTERS[i][0] === filt ? " on" : ""); });
+      sesFBtns.forEach(function (fb, i) { var sn = i ? SESS[i - 1] : "";
+        fb.className = "segb small" + (sn === sesF ? " on" : ""); fb.setAttribute("aria-pressed", sn === sesF ? "true" : "false");
+        fb.textContent = sn ? SESS_SHORT[sn] + " " + sesN[i - 1] : "All sessions"; });
       tbl.className = "compact b10t" + (more ? "" : " lite");
       noRows.style.display = shownN ? "none" : "";
       // status
@@ -1918,7 +2006,9 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
         noSess.length ? "Channels: tick at least one session for " + noSess.join(", ") + "." :
         nothing ? "Channels: nothing would be copied. Choose a tab with the top " + N + " or Extra, or add channels." :
         link.length > 64 ? "Channels: too many limits for one Telegram link: give some channels every session." :
-        "Channels, not sent yet: " + describe(top, xon, k, own.length, x.length) + ".";
+        "Channels, not sent yet: " + describe(top, xon, k, own.length, x.length) + (function () {   // 14 Dec 2026: say when only sessions / sides changed
+          var ch = rows.filter(function (r) { return limKey(r.grp) !== curLim(r.grp); }).map(function (r) { return r.grp; });
+          return ch.length ? "; sessions or buys/sells changed for " + (ch.length <= 3 ? ch.join(", ") : ch.length + " channels") : ""; })() + ".";
       if (tgt && tgt.onDraft) tgt.onDraft({ dirty: dirty, ok: ok, text: text, send: doSend, undo: doUndo, refresh: update });
       else { msg.textContent = text; send.disabled = !dirty || !ok; undo.disabled = !dirty; ownBar.className = "savebar" + (dirty ? " dirty" : ""); }
     }
@@ -1927,7 +2017,11 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
       el("p", { style: "max-width:90ch", text: (T.basis === "best10" ? "Best of 10’s own ranking: the 50 best channels by its score (net R × win rate on every TP, " + (B.scores_basis || "last week") + "), plus this week’s top " + N + ", the strong candidates and any channel in a saved choice when they are not among them (“28-day R” and “Votes” are the consensus’s)." :
         "The consensus ranking’s top 50 (28-day net R, week of " + (T.week_start ? dateOnly(T.week_start) : "–") + ").") + " This week’s top " + N + " come first, then the strong candidates (Extra #1, #2 …), then the channels that would qualify for the ranking (" + minSig + "+ signals, positive" + (minWin ? ", win rate " + Math.round(minWin * 100) + "%+" : "") + ") by Best of 10’s score (net R × win rate on every TP, " + (B.scores_basis || "last week") + "). " +
         "“+ Add” makes a channel one of yours (the tab switches to one with “My channels”); “Never” leaves a channel out even when it ranks or is a strong candidate, and the next best takes its place. " +
-        "Sessions and Side work on every copied channel (top " + N + ", Extra or yours): lit = copied; a limit stays with the channel by name, so it applies whenever the channel is copied, also after Monday’s re-rank. Sessions are by when the channel posts, London time: Asia 22:00–07:00 (01:00–10:00 Nairobi), London 07:00–12:00 (10:00–15:00), London + New York 12:00–17:00 (15:00–20:00), New York 17:00–22:00 (20:00–01:00); the numbers are the last 28 days’ R in each. " +
+        "Sessions and Side work on every copied channel (top " + N + ", Extra or yours): lit = copied; a limit stays with the channel by name, so it applies whenever the channel is copied, also after Monday’s re-rank. " +
+        (PS ? "With each session’s top " + N + ", a channel starts lit in the sessions where it holds a place; click any session to change that: your sessions replace the ranking’s for that channel (dashed = differs from the ranking; it is still copied only while it holds a place in some session; a session taken away gets no stand-in, Never gives one), and “↺ ranking’s sessions” goes back to following the ranking. " : "") +
+        // 14 Dec 2026 (Arnold: "Pausing and blacklisting should be assessed at session level for fairness")
+        (sesRules ? "The mid-week pause and the channel rules (muted / blacklisted for deleted signals) judge each session on its own here: a channel whose signals in one session fail is held back only in that session (“Paused · Lon”, “Blacklisted · NY”), its place there goes to that session’s next best, and it is still copied in its other sessions. Your own blacklist holds in every session. " : "") +
+        "The session buttons above the list show one session at a time: the channels copied in it" + (PS ? " and the ones holding a place in its ranking" : "") + " (the number = channels copied there). Sessions are by when the channel posts, London time: Asia 22:00–07:00 (01:00–10:00 Nairobi), London 07:00–12:00 (10:00–15:00), London + New York 12:00–17:00 (15:00–20:00), New York 17:00–22:00 (20:00–01:00); the numbers are the last 28 days’ R in each. " +
         "How many Extra: " + (tgt ? tgt.label + "’s setting under Strategies (“Strong candidates (extra)”), sent with “Send settings”." : "best3.ini [best10] extra_channels.") + " Changes are sent through the tracker’s bot: tap Start, then Apply. " +
         (tgt ? "Only " + tgt.label + "’s owner or the admin can confirm." : "Only the admin or a linked account owner can confirm; live accounts choose their own on the Settings tab.") }),
       // 29 Nov 2026 (Arnold: "Objective: Is to have a fair and objective ranking that gives quality channels not profits", then
@@ -2197,6 +2291,14 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
               : " (only these are copied, whatever their ranking, the channel rules or the mid-week pause; last week’s ranking isn’t used)")
           : bb.per_session ? "This week’s channels, each session’s own (per-session ranking, copied only in that session): " +   // 9 Dec 2026
             SESS.map(function (x) { return x + ": " + (((bb.per_session.pairs || {})[x] || []).join(", ") || "none"); }).join("; ") +
+            (function () {   // 14 Dec 2026: sessions set by the owner replace a ranked channel's (best3)
+              var sv = ((((DATA.top50 || {}).accounts || {})[lt.section] || {}).sessions) || {}, pr = bb.per_session.pairs || {}, out = [];
+              Object.keys(sv).forEach(function (g) {
+                var rk = SESS.filter(function (x) { return (pr[x] || []).indexOf(g) >= 0; }), mine = SESS.filter(function (x) { return (sv[g] || []).indexOf(x) >= 0; });
+                if (rk.length && mine.join() !== rk.join()) out.push(g + ": " + (mine.length === SESS.length ? "every session" : mine.join(", ")));
+              });
+              return out.length ? ". Sessions set by the owner instead of the ranking’s: " + out.join("; ") : "";
+            })() +
             (pkAdd ? ". Plus the channels picked by hand, in every session: " + pickedText(lt.section, pkAdd) : "")
           : "This week’s channels: " + ((bb.ranking || []).join(", ") || "none") + (pkAdd ? ". Plus the channels picked by hand: " + pickedText(lt.section, pkAdd) : "")) +
         (pnk.length && !pk ? " (" + pnk.map(function (g) { return g + ": " + pn[g]; }).join("; ") + ")" : "") +
@@ -2887,8 +2989,10 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
     return out;
   }
   function pausedNow() {   // channels paused by Best of 10's mid-week check this week (the Sandbox's log)
-    var B = DATA.best10 || {}, p = {};
-    (B.pause_log || []).forEach(function (e) { if (!B.week || e.week === B.week) { if (e.event === "back") delete p[e.grp]; else p[e.grp] = e; } });
+    var B = DATA.best10 || {}, p = {}, one = {};
+    // 14 Dec 2026: a pause / return in one session (e.session) leaves the channel's pauses in its other sessions alone
+    (B.pause_log || []).forEach(function (e) { if (!B.week || e.week === B.week) { var k = e.grp + "|" + (e.session || ""); if (e.event === "back") delete one[k]; else one[k] = e; } });
+    Object.keys(one).forEach(function (k) { p[one[k].grp] = one[k]; });
     return p;
   }
   function anFinder(v) {
@@ -3014,7 +3118,7 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
     var inSet = {}; set.forEach(function (o) { inSet[o.g] = 1; });
     var rows = out.map(function (o) {
       var name = el("span", null, [document.createTextNode(o.g)].concat(o.cs ? [el("span", { cls: o.cs.cls, title: o.cs.note, text: o.cs.badge })] : [])
-        .concat(pz[o.g] ? [el("span", { cls: "badge", title: "Paused by Best of 10’s mid-week check this week", text: "Paused" })] : [])
+        .concat(pz[o.g] ? [el("span", { cls: "badge", title: "Paused by Best of 10’s mid-week check this week" + (pz[o.g].session ? " (in " + pz[o.g].session + " at least; per-session pause)" : ""), text: "Paused" })] : [])
         .concat(picks.indexOf(o.g) >= 0 ? [el("span", { cls: "badge folder", title: "Picked now on " + (acc ? acc.label || acc.section : "the account"), text: "Picked" })] : []));
       var verdict = o.rec ? el("span", { cls: "win", text: inSet[o.g] ? "✓ In the set" : "✓ Recommended" }) : o.x.usd <= 0 && o.h1 < 0 && o.h2 < 0 ? el("span", { cls: "loss", text: "Avoid" }) : "Watch";
       var sk = o.sk, skp = sk && sk.copied + sk.skipped ? Math.round(sk.skipped / (sk.copied + sk.skipped) * 100) + "% (" + sk.skipped + "/" + (sk.copied + sk.skipped) + ")" : "–";
