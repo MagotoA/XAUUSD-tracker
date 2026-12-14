@@ -118,6 +118,8 @@ ol.board button:focus-visible { outline: 2px solid var(--gold); outline-offset: 
 .badge.new { background: var(--gold-soft); color: var(--gold-strong); }
 .badge.folder { background: var(--chip); color: var(--muted); }
 .badge.paused { background: var(--chip); color: var(--loss); }
+.brokerwarn { background: var(--loss-soft); color: var(--loss); border-left: 3px solid var(--loss); padding: 10px 14px; margin: 0 0 14px; max-width: 80ch; border-radius: 4px; }
+.brokerwarn strong { display: block; margin-bottom: 2px; }
 .dbar { position: relative; height: 14px; }
 .dbar::before { content: ""; position: absolute; left: 50%; top: -5px; bottom: -5px; border-left: 1px solid var(--muted); opacity: .45; }
 .dbar span { position: absolute; top: 0; height: 100%; border-radius: 2px; }
@@ -2221,13 +2223,16 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
           var open = acctOpenN(a);
           return el("option", { value: String(i), text: (a.label || ("Live " + (i + 1))) + " · account " + (a.account || "?") +
             (a.balance != null ? " · " + a.balance.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " " + (a.currency || "") : "") +
-            (open ? " · " + open + " open" : "") });
+            (open ? " · " + open + " open" : "") + (a.broker_warning ? " · ⚠ broker refusing orders" : "") });
         }).concat(nLive > 1 ? [el("option", { value: "-1", text: "All live accounts together" })] : []));
       sel.value = String(ix);
       v.appendChild(el("div", { style: "display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px" },
         [el("label", { "for": "live-account", cls: "note", text: "Account" }), sel]));
     }
     if (all) { viewAllAccounts(v, accts); return; }
+    var bw = lt.broker_warning;   // 14 Dec 2026 (live_trader / broker_watch.py): the broker refusing or removing this account's orders
+    if (bw && bw.text) v.appendChild(el("div", { cls: "brokerwarn", role: "alert" }, [el("strong", { text: "⚠ The broker is refusing this account’s orders" + (bw.last ? " (last " + when(bw.last) + ")" : "") }),
+      el("span", { text: bw.text })]));
     var at = (lt.trades || []).filter(liveOrderOK).sort(function (a, b) { return (a.at || "") < (b.at || "") ? 1 : -1; }), cur = lt.currency || "";
     var sg = stratFilter(), per = fx().period;
     var money = function (x) { return x == null ? "" : (x > 0 ? "+" : x < 0 ? "−" : "") + Math.abs(x).toFixed(2) + " " + cur; };
