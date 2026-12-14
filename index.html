@@ -2284,7 +2284,8 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
       var spToday = ((bb.special_today || {}).grp) || [];
       var whyRow = function (x) {
         if (!pk || pk.indexOf(x.grp) >= 0) return "";
-        if (x.rank === 0 || spToday.indexOf(x.grp) >= 0 || /^WA\s/.test(x.grp || "")) return "WhatsApp group (one a day per account, on top of the picks). ";
+        // 14 Dec 2026: only while special groups are in use (since then the WA groups are ordinary channels)
+        if (spToday.length && (x.rank === 0 || spToday.indexOf(x.grp) >= 0)) return "WhatsApp group (one a day per account, on top of the picks). ";
         if (rsv.indexOf(x.grp) >= 0) return "Reserve stand-in from the weekly split: copied while one of the picked channels is paused, muted or blacklisted. ";
         if (effNow.indexOf(x.grp) >= 0) return "Stand-in: copied while one of the picked channels is paused, muted or blacklisted. ";
         return "Not one of the channels picked now (from before the pick). ";
