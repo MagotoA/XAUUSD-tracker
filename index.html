@@ -1464,7 +1464,8 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
       // stand-ins (muted too since 23 Nov 2026, Arnold: "Once a channel is muted or blacklisted, we were supposed to have
       // the stand-in channel appearing up there"): the replaced channel takes its place back when its mute or blacklist ends
       // and paused by the mid-week check (23 Nov 2026, "Yes"): why each replaced channel is out (the Sandbox's report)
-      var whyOut = function (n) { var k = (b.replaced_why || {})[n] || ((CS[n] || {}).status === "muted" ? "muted" : pausedNow[n] && !(CS[n] || {}).status ? "paused" : "blacklisted");
+      var whyOut = function (n) { var cs = (CS[n] || {}).status;   // "votes": held in some session only (14 Dec 2026), not blacklisted
+        var k = (b.replaced_why || {})[n] || (cs === "muted" ? "muted" : pausedNow[n] && (!cs || cs === "votes") ? "paused" : "blacklisted");
         return k === "muted" ? "muted (24 h)" : k === "paused" ? "paused by the mid-week check" : "blacklisted"; };
       var sub = x.pick ? "Picked by hand: copied whatever its ranking or the channel rules" + ((b.picked_sessions || {})[g] ? ", only in " + b.picked_sessions[g].join(", ") + " (London time)" : "") + ((b.picked_sides || {})[g] ? ", " + b.picked_sides[g] + "s only" : "") :
         x.sub != null ? "Stand-in" + (x.sub ? " for " + x.sub + ": copied in its place while it is " + whyOut(x.sub) : ": copied in the place of a channel that is out") : "";
@@ -1554,9 +1555,11 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
   // session; undefined = use the whole-record badge (your own blacklist, the Telegram folder, or a report without sessions)
   function sesStatusOf(g) {
     var st = (DATA.chan_status || {})[g];
-    if (!st || !st.sessions || st.status === "folder" || /^on your blacklist/i.test(st.why || "")) return undefined;
+    if (!st || !st.sessions || /^on your blacklist/i.test(st.why || "")) return undefined;
     var ss = st.sessions, ks = SESS.filter(function (x) { return ss[x]; });
-    if (!ks.length) return null;   // held back on its whole record only: copied where it holds a place
+    // held back on its whole record only: copied where it holds a place (a Telegram-folder channel: its folder badge);
+    // 14 Dec 2026 audit: a folder channel held in a session shows that session's badge too
+    if (!ks.length) return st.status === "folder" ? undefined : null;
     var bl = ks.some(function (x) { return ss[x].status === "blacklisted"; });
     return { badge: (bl ? "Blacklisted" : "Muted") + " · " + ks.map(function (x) { return SESS_SHORT[x]; }).join(", "), cls: "badge",
       note: ks.map(function (x) { return String(ss[x].why || ss[x].status); }).join("; ") + ". Held back only in " + (ks.length === 1 ? "that session" : "those sessions") +
@@ -1622,17 +1625,21 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
     // Best of 10 judges the pause and the channel rules per session (its export carries out_s) shows a channel muted /
     // blacklisted only in the sessions where its own signals there fail (the tracker's per-session report); your own
     // blacklist and the Telegram folder stay as they are
-    var sesRules = !!(PS && PS.out_s);
+    var sesRules = !!(PS && PS.out_s) || !!(tgt && tgt.sesRules);   // tgt.sesRules: any mode, its channels only included
     if (sesRules) {
       var wholeStatus = statusOf;
       statusOf = function (g) { var o = sesStatusOf(g); return o === undefined ? wholeStatus(g) : o; };
     }
-    var psBits = {}, psPlace = {};
+    var psBits = {}, psPlace = {}, placeBits = {};
     if (PS) {
       var psBest = {};
       SESS.forEach(function (x, k) {
         var cp = (PS.pairs || {})[x] || [], rk = (PS.ranks || {})[x] || [];
         cp.forEach(function (g) { psBits[g] = (psBits[g] || 0) | 1 << k; });
+        // 14 Dec 2026 audit: the sessions where the channel holds its OWN place, held or paused there or not (copied now =
+        // pairs leaves those out, so an edit made during a pause dropped that session for good); no places known: copied
+        // now plus held back there
+        (rk.length ? rk.slice(0, N) : cp.concat(Object.keys(((PS.out_s || {})[x]) || {}))).forEach(function (g) { placeBits[g] = (placeBits[g] || 0) | 1 << k; });
         rk.forEach(function (g, i) { if (i < N || cp.indexOf(g) >= 0) { (psPlace[g] = psPlace[g] || []).push([x, i + 1, cp.indexOf(g) >= 0]); if (psBest[g] == null || i < psBest[g]) psBest[g] = i; } });
         cp.forEach(function (g, i) { if (rk.indexOf(g) < 0 && (psBest[g] == null || i < psBest[g])) psBest[g] = i; });   // no places known (the Sandbox): its order
       });
@@ -1672,7 +1679,7 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
     // in (autoBits); clicking any session sets its own list, which REPLACES the ranking's (best3), and lighting exactly
     // the ranking's sessions again goes back to them (nothing saved). wantS[g] = 15 on such a channel = every session set
     // on purpose (link codes M / N / O: plain "every session" means not set). Any other copied channel: 15 = not set.
-    var autoBits = function (g) { return psOn() && inTop(g) && !want[g] && !isWA(g) ? (psBits[g] || 0) : 15; };
+    var autoBits = function (g) { return psOn() && inTop(g) && !want[g] && !isWA(g) ? (placeBits[g] || psBits[g] || 0) : 15; };
     var effBits = function (g) { return g in wantS ? wantS[g] & 15 : autoBits(g); };
     var ownSes = function (g) { return g in wantS && (wantS[g] & 15) !== autoBits(g); };   // set, and not what it would be anyway
     var mask = function () {   // the /start payload (picks.encode with extras / limit_only): z<code><flags><fp>_<codes>_<mask>
@@ -3793,6 +3800,7 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
         effective: a.best10 && !a.best10.off ? a.best10.effective : null, out: (a.best10 && a.best10.out) || {},   // what it copies right now (27 Nov 2026)
         special: a.best10 && !a.best10.off ? ((a.best10.special_today || {}).grp || []) : [],   // its WhatsApp group(s) of the day (1 Dec 2026)
         perSession: a.best10 && !a.best10.off ? (a.best10.per_session || null) : null,   // its per-session lists (9 Dec 2026; used with the top 10 on, picks or not)
+        sesRules: !!(a.best10 && !a.best10.off && a.best10.session_rules),   // the pause and the channel rules judged per session (14 Dec 2026)
         pause_log: a.best10 && !a.best10.off ? a.best10.pause_log : null, week: a.best10 && a.best10.week,
         onDraft: function (st) { pk = st; if (settingsReady) update(); } });
       lastK = +want.best10_extra;
