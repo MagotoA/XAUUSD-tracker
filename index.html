@@ -353,6 +353,14 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
     return st;
   }
   var state = readState();
+  // 15 Dec 2026 (Arnold: "it always comes with backfill ticked"): a page opened afresh (bookmark, typed or remembered
+  // address, new tab, manual reload) starts with backfill unticked even if the address still says bf=1; only the local
+  // page's own once-a-minute reload keeps the box as it was (the website refreshes in place and keeps it anyway)
+  (function () {
+    var keep = false;
+    try { keep = sessionStorage.getItem("gst_keep_bf") === "1"; sessionStorage.removeItem("gst_keep_bf"); } catch (e) {}
+    if (state.bf && !keep) { state.bf = false; save(); }   // (save is a hoisted function declaration below)
+  })();
   function save() {
     var p = new URLSearchParams();
     if (state.v !== "overview") p.set("v", state.v);
@@ -836,26 +844,36 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
 
   // ---------- copies: channels posting identical signals ----------
   function copies() {
+    // 15 Dec 2026: signals grouped by their levels first, so only identical ones are compared (it compared every pair:
+    // ~23 million live, ~85 million with backfill, 10-45 s per page load). Same pairs, same order, same result.
+    if (MEMO.copies) return MEMO.copies;
     var sig = sigPool({ anyChannel: true }).filter(function (t) { return t.status !== "incomplete" && t.status !== "superseded"; });
     var key = function (t) { return [t.side, t.entry_lo, t.entry_hi, t.sl_initial, JSON.stringify(t.tps)].join("|"); };
+    var groups = {}, hits = [];
+    sig.forEach(function (t, i) { var k = key(t); (groups[k] = groups[k] || []).push(i); });
+    Object.keys(groups).forEach(function (k) {
+      var g = groups[k];
+      for (var x = 0; x < g.length; x++) for (var y = x + 1; y < g.length; y++) if (sig[g[x]].grp !== sig[g[y]].grp) hits.push([g[x], g[y]]);
+    });
+    hits.sort(function (p, q) { return p[0] - q[0] || p[1] - q[1]; });   // the order the full comparison met them in
     var pairs = {};
-    sig.forEach(function (a, i) {
-      sig.slice(i + 1).forEach(function (b) {
-        if (a.grp === b.grp || key(a) !== key(b)) return;
+    hits.forEach(function (h) {
+      var a = sig[h[0]], b = sig[h[1]];
+      (function () {
         var lag = (new Date(b.posted_at) - new Date(a.posted_at)) / 60000;
         if (Math.abs(lag) > 60) return;
         var first = lag >= 0 ? a.grp : b.grp, second = lag >= 0 ? b.grp : a.grp;
         var k = [a.grp, b.grp].sort().join("\u0000");
         var p = pairs[k] || (pairs[k] = { a: [a.grp, b.grp].sort()[0], b: [a.grp, b.grp].sort()[1], n: 0, lags: [], firsts: {} });
         p.n++; p.lags.push(Math.abs(lag)); p.firsts[first] = (p.firsts[first] || 0) + 1;
-      });
+      })();
     });
     var counts = {};
     sig.forEach(function (t) { counts[t.grp] = (counts[t.grp] || 0) + 1; });
-    return Object.keys(pairs).map(function (k) {
+    return (MEMO.copies = Object.keys(pairs).map(function (k) {
       var p = pairs[k], leader = Object.keys(p.firsts).sort(function (x, y) { return p.firsts[y] - p.firsts[x]; })[0];
       return { a: p.a, b: p.b, n: p.n, share: p.n / Math.min(counts[p.a] || 1, counts[p.b] || 1), lag: median(p.lags), leader: leader };
-    }).filter(function (p) { return p.n >= 2; }).sort(function (x, y) { return y.n - x.n; });
+    }).filter(function (p) { return p.n >= 2; }).sort(function (x, y) { return y.n - x.n; }));
   }
 
   // ---------- views ----------
@@ -2251,7 +2269,7 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
         " orders the live accounts copy (own signals now trade on the Sandbox demo), with its own size and limits: "
       : (lt.label ? lt.label + ": your" : "Your") + " live account (" + (lt.server || "") + ", account " + (lt.account || "") + "). It copies the demo’s " + (lt.orders || []).join(" and ") +
       " orders (never own signals) with its own size and limits: ") + (lt.lots_rule || (lt.lots_per_1000 + " lots per $1,000 of balance, at least " + lt.min_lots)) +
-      " (" + lt.lots_now + " lots now), at most " + lt.max_open + " open or pending" + (lt.mirror ? "" : " (every strategy together)") + copyNote +
+      " (" + lt.lots_now + " lots now), " + (lt.mirror || +lt.max_open ? "at most " + lt.max_open + " open or pending" : "no limit on open or pending orders") + (lt.mirror ? "" : " (every strategy together)") + copyNote +
       ", daily loss limit " + lt.day_limit + "% for the whole account. Results are the broker’s, in " + cur +
       "; open trades’ running profit shows in MT5. Last change " + when(lt.updated) + "." }));
     var lines = acctStrats(lt).map(function (st) { return stratTotals([st], st.name); }), total = stratTotals(lines, "All strategies");
@@ -3566,7 +3584,7 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
     ["lots", "L", "lots", "Lots", "Consensus and ladder orders: auto (0.01 below $2,000 of balance, then 0.01 per $1,000) or a fixed size. Best of 10 has its own size (Strategies below)."],
     ["day_limit", "D", "int", "Daily loss limit %", "No new orders from any strategy once the day’s loss (closed + open, all strategies) reaches this. 5 – 50."],
     ["week_limit", "W", "int", "Weekly loss limit %", "0 = off. No new order from any strategy if the week could lose more than this. 0 – 80."],
-    ["max_open", "M", "int", "Max open trades", "Open plus waiting orders at once, every strategy together (a Best of 10 signal opens one position per TP, as many as fit). 1 – 20."],
+    ["max_open", "M", "int", "Max open trades", "Open plus waiting orders at once, every strategy together (a Best of 10 signal opens one position per TP, as many as fit). 0 = no limit (the loss limits still count open trades at their stops). 0 – 20."],
     ["consensus", "Q", "bool", "Consensus orders", "Trade the consensus: 2+ independent channels agree. Off = no consensus orders (and no ladder)."],
     ["ladder", "R", "bool", "Ladder orders", "A second, half-size order $5 better than the consensus entry (needs consensus orders on)."],
     ["best10", "B", "bool", "Best of 10, every TP", "Copy every TP of each new signal from last week’s best channels (how many: the next row); stops trail by the TPs (the split trail: see Profit lock below). Locked until the admin unlocks it for this account."],
@@ -3603,7 +3621,8 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
   // account. The same settings and Telegram links as before; a cell with no setting of its own says what applies there.
   var PGEN = ["trading", "max_open", "max_risk", "day_limit", "week_limit", "max_delay", "ny_pause"];
   var PGEN_TIP = { trading: "New orders on, or paused, for every strategy on the account (open trades keep their stop and target).",
-    max_open: "Open plus waiting orders at once, every strategy together (a Best of 10 signal opens one position per TP, as many as fit). 1 – 20.",
+    // 15 Dec 2026 (Arnold: "I want option for no limit here too"): 0 = no limit, as Max open per channel
+    max_open: "Open plus waiting orders at once, every strategy together (a Best of 10 signal opens one position per TP, as many as fit). 0 = no limit (the loss limits still count open trades at their stops). 0 – 20.",
     max_risk: "No single order or position can lose more than this share of the balance at its stop: a bigger one is cut down to the largest size that fits. Can be lowered here, not raised above the admin’s cap.",
     day_limit: "No new orders from any strategy once the day’s loss (closed + open, all strategies) reaches this. 5 – 50.",
     week_limit: "0 = off. No new order from any strategy if the week could lose more than this. 0 – 80.",
@@ -3661,7 +3680,7 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
     if (x === true || x === false) return key === "trading" ? (x ? "on" : "paused") : (x ? "on" : "off");
     if (key === "lots" || key === "best10_lots" || key === "ladder_lots") return x === "auto" ? "auto" : x === "rule" ? "config.ini’s lot rule" : String(+x);
     if (key === "stop_usd" || key === "ladder_stop") return "$" + (+x);
-    if (key === "best10_max_per_channel" && !+x) return "no limit";
+    if ((key === "best10_max_per_channel" || key === "max_open") && !+x) return "no limit";
     if (key === "best10_extra" && !+x) return "none";
     if (key === "best10_channel_gap") return +x ? (+x) + " min" : "off";
     if (key === "best10_day_losses") return +x ? (+x) + " losing signals" : "off";
@@ -3713,7 +3732,7 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
     var ap = ((DATA.top50 || {}).accounts || {})[sec] || {}, npk = (ap.picked || []).length, nx = (ap.exclude || []).length, topN = +cur.best10_top || 10;
     var b10Now = cur.best10 === false ? "Off" : "best10" in cur ? b10ChoiceText(a, true) : "–";
     var glance = [["Trading", cur.trading === false ? "Paused" : "On"]];
-    if ("max_open" in cur) glance.push(["Max open", cur.max_open]);
+    if ("max_open" in cur) glance.push(["Max open", +cur.max_open || "No limit"]);
     if ("max_risk" in cur) glance.push(["Risk per order", cur.max_risk + "%"]);
     if ("day_limit" in cur) glance.push(["Daily loss limit", cur.day_limit + "%"]);
     if ("best10_max_per_channel" in cur) glance.push(["Per channel", cur.best10_max_per_channel || "No limit"]);
@@ -3847,7 +3866,7 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
       if (ch.indexOf("best10_lots") >= 0 && want.best10_lots !== "auto" && !(+want.best10_lots >= 0.01 && +want.best10_lots <= maxL)) bad.push("Best of 10 lots must be 0.01 – " + maxL + ".");
       if (!(+want.day_limit >= 5 && +want.day_limit <= 50)) bad.push("Daily loss limit must be 5 – 50.");
       if (!(+want.week_limit >= 0 && +want.week_limit <= 80)) bad.push("Weekly loss limit must be 0 – 80.");
-      if (!(+want.max_open >= 1 && +want.max_open <= 20)) bad.push("Max open trades must be 1 – 20.");
+      if (!(+want.max_open >= 0 && +want.max_open <= 20)) bad.push("Max open trades must be 0 (no limit) – 20.");
       if (ch.indexOf("best10_top") >= 0 && !(+want.best10_top >= 1 && +want.best10_top <= 10)) bad.push("Channels to copy must be 1 – 10.");
       if (ch.indexOf("best10_extra") >= 0 && !(+want.best10_extra >= 0 && +want.best10_extra <= 10)) bad.push("Strong candidates must be 0 – 10.");
       if (ch.indexOf("best10_channel_gap") >= 0 && !(+want.best10_channel_gap >= 0 && +want.best10_channel_gap <= 240)) bad.push("Minutes between signals of one channel must be 0 – 240.");
