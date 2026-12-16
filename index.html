@@ -3614,7 +3614,9 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
     ["best10_one_signal", "Os", "bool", "One signal at a time per channel", "Best of 10: a channel’s new signal is not copied while its last copied signal still has a position or a waiting order (one channel can’t have two signals running at once)."],
     ["best10_day_losses", "Dl", "int", "Channel off for the day after", "Best of 10: a channel with this many of today’s copied signals closed at a loss is not copied again until midnight (Nairobi). 0 = off, 0 – 10."],
     ["best10_channel_gap", "Gp", "int", "Minutes between signals of one channel", "Best of 10: after a channel’s signal is copied, its next signals posted within this many minutes are not copied (so one channel can’t stack trades). 0 = off, 0 – 240."],
-    ["best10_max_per_channel", "Mc", "int", "Max open per channel", "Best of 10: at most this many positions and waiting orders from any one channel at once; a new signal takes only the room left, nearest TPs first. 0 = no limit. 0 – 20. The account’s Max open trades still applies on top."]];
+    ["best10_max_per_channel", "Mc", "int", "Max open per channel", "Best of 10: at most this many positions and waiting orders from any one channel at once; a new signal takes only the room left, nearest TPs first. 0 = no limit. 0 – 20. The account’s Max open trades still applies on top."],
+    // 16 Dec 2026 (Arnold: "The channels posts a better price but our rules dont allow for price to retrace"): code "Wp"
+    ["best10_wait_price", "Wp", "bool", "Picked channels wait for their price", "Best of 10, channels of your own only: when price has already run past the channel’s entry, wait for it as a limit at the channel’s price instead of skipping the signal ($3 chase / past TP1), and keep the waiting order if price touches TP1 first (removed after 4 h or when the signal closes). Off = the same rules as every channel."]];
   // the Settings tab's layout (23 Nov 2026, Arnold's sheet: "The settings tab..should appear in a similar format.
   // Reorganise/group appropriately"; chose "Layout now, new rules next"): General = the whole account, Live 1 / 2 / 3
   // side by side (the chosen account's column can be changed); then one grid with a column per strategy for the chosen
@@ -3650,6 +3652,9 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
       function () { return "–"; }, function () { return "–"; }, function (a) { return b10ChoiceText(a); }],
     ["Safety rules on picked channels", "Best of 10 picks: a paused pick (under 50% wins this week, back at 65%) or one muted / blacklisted for deleting signals is not copied; the best free channel of this week’s top 10 stands in until it is back. Off = picks copied whatever.",
       function () { return "Channel rules apply (voters)"; }, function () { return "Follows the consensus"; }, "best10_rules"],
+    // 16 Dec 2026 (Arnold: "The channels posts a better price but our rules dont allow for price to retrace")
+    ["Picked channels wait for their price", "Best of 10, channels of your own only: a signal whose price has already run more than $3 past the channel’s entry (or past TP1) is not skipped; a limit waits at the channel’s price, and it is kept if price touches TP1 first (removed after 4 h or when the signal closes). Replay 11 Nov – 16 Dec: on 𝙓𝘼𝙐𝙐𝙎𝘿_𝙑𝙄𝙋_𝙎𝙄𝙂𝙉𝘼𝙇𝙎 +$256 → +$884 (drop $259 → $224); on every channel together it lost (+$1,180 → +$92), so it is for chosen channels only. Off = the same rules as every channel.",
+      function () { return "–"; }, function () { return "–"; }, "best10_wait_price"],
     ["News filter", "No new order this many minutes either side of high-impact US news. 0 = off. Ladder and Best of 10 follow the consensus’s until set here.", "news_min", "ladder_news", "best10_news"],
     ["Stop loss", "Consensus and ladder: this many dollars from the entry (10 = 100 pips), $1 – $50. Best of 10 keeps each channel’s own stop.",
       "stop_usd", "ladder_stop", function (a) { var m = fixedOf(a).b10_max_sl; return "Channel’s own stop" + (m ? " (at most $" + m + ")" : ""); }],
@@ -3738,6 +3743,7 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
     if ("best10_max_per_channel" in cur) glance.push(["Per channel", cur.best10_max_per_channel || "No limit"]);
     if ("best10_day_losses" in cur) glance.push(["Channel stop", +cur.best10_day_losses ? "after " + cur.best10_day_losses + " losses" : "Off"]);
     if ("best10_one_signal" in cur) glance.push(["One signal / channel", cur.best10_one_signal ? "On" : "Off"]);
+    if (cur.best10_wait_price) glance.push(["Picks wait for price", "On"]);
     glance.push(["Best of 10", b10Now]);
     v.appendChild(kpiRow(glance));
     var JUMPS = [["set-acct", "Account"], ["set-strat", "Strategies"], ["set-b10", "Best of 10 channels"], ["set-help", "Reset & help"]];
