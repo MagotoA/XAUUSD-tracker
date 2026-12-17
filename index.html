@@ -1225,7 +1225,7 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
     if (DATA.cons_sandbox) out.push({ k: "cons", label: "Consensus, test rules (" + (DATA.cons_sandbox.server || "Sandbox demo") + ")", view: viewConsSandbox });
     if (b) out.push({ k: "best3", label: "Best of 3" + (b.new_orders === false ? ", archived" : "") + (b.paper ? " (paper)" : " (" + (b.server || "MT5 demo") + ")"), view: viewBest3One });   // archived 22 Nov 2026 (new_orders = no)
     if (DATA.best10) out.push({ k: "best10", label: b10Name(DATA.best10) + " (" + (DATA.best10.server || "MT5 demo") + ")", view: viewBest10 });
-    if (DATA.trial10) out.push({ k: "trial10", label: "5 channels copied fully (" + (DATA.trial10.server || "Pepperstone demo") + ")", view: viewTrial10 });   // 16 Dec 2026
+    if (DATA.trial10) out.push({ k: "trial10", label: "Trials (Pepperstone)", view: viewTrial10 });   // 16 Dec 2026; renamed 17 Dec (Arnold: "Rename the website strategy to Trials (Pepperstone)")
     if (DATA.pos2w) out.push({ k: "pos2w", label: "Positive 2 weeks, TP1 only (" + (DATA.pos2w.server || "MT5 demo") + ")", view: viewPos2w });
     if (DATA.pos2w5) out.push({ k: "pos2w5", label: "Positive 2 weeks, max 5, TP1 only (" + (DATA.pos2w5.server || "MT5 demo") + ")", view: function (v) { viewBest3One(v, DATA.pos2w5, "pos2w"); } });
     if (DATA.bandit) out.push({ k: "bandit", label: "Channel bandit (paper, self-improving" + (DATA.bandit.versus ? ", " + DATA.bandit.versus + " format" : "") + ")", view: viewBandit });
@@ -1272,7 +1272,7 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
       if (x.k === "best10") { var t10 = DATA.best10;
         rows.push(line(b10Name(t10), (t10.server || "MT5 demo") + " " + (t10.account || ""), t10.trades || [], t10.currency || "USD", t10.week, null, t10.lots + " per position")); }
       if (x.k === "trial10") { var tt = DATA.trial10;
-        rows.push(line("5 channels copied fully", (tt.server || "Pepperstone demo") + " " + (tt.account || ""), (tt.trades || []).filter(function (r) { return r.kind; }), tt.currency || "USD", tt.week, null, tt.lots + " per TP")); }
+        rows.push(line("Trials (Pepperstone)", (tt.server || "Pepperstone demo") + " " + (tt.account || ""), (tt.trades || []).filter(function (r) { return r.kind; }), tt.currency || "USD", tt.week, null, tt.lots + " per TP")); }
       if (x.k === "pos2w5") { var p5 = DATA.pos2w5;
         rows.push(line("Positive 2 weeks, max 5", (p5.server || "MT5 demo") + " " + (p5.account || ""), p5.trades || [], p5.currency || "USD", p5.week, null, p5.lots + " per position")); }
       if (x.k === "pos2w") { var p2 = DATA.pos2w;
@@ -3660,7 +3660,7 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
     ["best10_channel_gap", "Gp", "int", "Minutes between signals of one channel", "Best of 10: after a channel’s signal is copied, its next signals posted within this many minutes are not copied (so one channel can’t stack trades). 0 = off, 0 – 240."],
     ["best10_max_per_channel", "Mc", "int", "Max open per channel", "Best of 10: at most this many positions and waiting orders from any one channel at once; a new signal takes only the room left, nearest TPs first. 0 = no limit. 0 – 20. The account’s Max open trades still applies on top."],
     // 16 Dec 2026 (Arnold: "The channels posts a better price but our rules dont allow for price to retrace"): code "Wp"
-    ["best10_wait_price", "Wp", "bool", "Picked channels wait for their price", "Best of 10, channels of your own only: when price has already run past the channel’s entry, wait for it as a limit at the channel’s price instead of skipping the signal ($3 chase / past TP1), and keep the waiting order if price touches TP1 first (removed after 4 h or when the signal closes). Off = the same rules as every channel."]];
+    ["best10_wait_price", "Wp", "bool", "Picked channels wait for their price", "Best of 10, channels of your own only: when price has already run past the channel’s entry, wait for it as a limit at the channel’s price instead of skipping the signal ($3 chase / past TP1), and keep the waiting order if price touches TP1 first (removed after 60 min, once price is $10 (100 pips) away from it, or when the signal closes). Off = the same rules as every channel."]];
   // the Settings tab's layout (23 Nov 2026, Arnold's sheet: "The settings tab..should appear in a similar format.
   // Reorganise/group appropriately"; chose "Layout now, new rules next"): General = the whole account, Live 1 / 2 / 3
   // side by side (the chosen account's column can be changed); then one grid with a column per strategy for the chosen
@@ -3697,7 +3697,7 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
     ["Safety rules on picked channels", "Best of 10 picks: a paused pick (under 50% wins this week, back at 65%) or one muted / blacklisted for deleting signals is not copied; the best free channel of this week’s top 10 stands in until it is back. Off = picks copied whatever.",
       function () { return "Channel rules apply (voters)"; }, function () { return "Follows the consensus"; }, "best10_rules"],
     // 16 Dec 2026 (Arnold: "The channels posts a better price but our rules dont allow for price to retrace")
-    ["Picked channels wait for their price", "Best of 10, channels of your own only: a signal whose price has already run more than $3 past the channel’s entry (or past TP1) is not skipped; a limit waits at the channel’s price, and it is kept if price touches TP1 first (removed after 4 h or when the signal closes). Replay 11 Nov – 16 Dec: on 𝙓𝘼𝙐𝙐𝙎𝘿_𝙑𝙄𝙋_𝙎𝙄𝙂𝙉𝘼𝙇𝙎 +$256 → +$884 (drop $259 → $224); on every channel together it lost (+$1,180 → +$92), so it is for chosen channels only. Off = the same rules as every channel.",
+    ["Picked channels wait for their price", "Best of 10, channels of your own only: a signal whose price has already run more than $3 past the channel’s entry (or past TP1) is not skipped; a limit waits at the channel’s price, and it is kept if price touches TP1 first (removed after 60 min, once price is $10 (100 pips) away from it, or when the signal closes). Replay 11 Nov – 16 Dec: on 𝙓𝘼𝙐𝙐𝙎𝘿_𝙑𝙄𝙋_𝙎𝙄𝙂𝙉𝘼𝙇𝙎 +$256 → +$884 (drop $259 → $224); on every channel together it lost (+$1,180 → +$92), so it is for chosen channels only. Off = the same rules as every channel.",
       function () { return "–"; }, function () { return "–"; }, "best10_wait_price"],
     ["News filter", "No new order this many minutes either side of high-impact US news. 0 = off. Ladder and Best of 10 follow the consensus’s until set here.", "news_min", "ladder_news", "best10_news"],
     ["Stop loss", "Consensus and ladder: this many dollars from the entry (10 = 100 pips), $1 – $50. Best of 10 keeps each channel’s own stop.",
