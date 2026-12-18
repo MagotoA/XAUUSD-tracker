@@ -1231,9 +1231,14 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
     if (DATA.bandit) out.push({ k: "bandit", label: "Channel bandit (paper, self-improving" + (DATA.bandit.versus ? ", " + DATA.bandit.versus + " format" : "") + ")", view: viewBandit });
     if (DATA.own_sandbox || DATA.own_status || ownRows().length || ownLegs().length)
       out.push({ k: "own", label: "Own signals" + (DATA.own_sandbox ? " (" + (DATA.own_sandbox.server || "Sandbox demo") + ")" : ""), view: viewOwn });
+    // 18 Dec 2026 (Arnold: "Own signal is archived. Why do we have trades in VT demo??", then "Add them"): the Sandbox
+    // demo's two other trials, Own signal v1 (crowd + price) and the market-close straddle
+    if (DATA.crowd) out.push({ k: "crowd", label: "Own signal v1, crowd + price (" + sbxWhere().split(" ")[0] + ")", view: viewCrowd });
+    if (DATA.straddle_sbx) out.push({ k: "straddle", label: "Market-close straddle (" + sbxWhere().split(" ")[0] + ")", view: viewStraddleSbx });
     // 18 Dec 2026 (Arnold: "Separate live and archived strategies"): a strategy taking no new orders (its report's
     // new_orders = false) is archived: listed after the running ones, marked so
-    var REP = { cons: DATA.cons_sandbox, best3: DATA.best3, best10: DATA.best10, trial10: DATA.trial10, pos2w: DATA.pos2w, pos2w5: DATA.pos2w5, bandit: DATA.bandit, own: DATA.own_sandbox };
+    var REP = { cons: DATA.cons_sandbox, best3: DATA.best3, best10: DATA.best10, trial10: DATA.trial10, pos2w: DATA.pos2w, pos2w5: DATA.pos2w5, bandit: DATA.bandit, own: DATA.own_sandbox,
+      crowd: DATA.crowd, straddle: DATA.straddle_sbx };
     out.forEach(function (x) { x.arch = !!REP[x.k] && REP[x.k].new_orders === false;
       if (x.arch && !/archived/.test(x.label)) x.label = x.label.replace(/ \(/, ", archived (").replace(/^([^(]*)$/, "$1, archived"); });
     return out.filter(function (x) { return !x.arch; }).concat(out.filter(function (x) { return x.arch; }));
@@ -1249,7 +1254,7 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
     var cur = list.filter(function (x) { return x.k === state.sv; })[0];
     if (!list.length) { v.appendChild(empty("No strategy is on trial right now.")); return; }
     if (!cur) { viewSandboxCompare(v, list); return; }
-    if (cur.k !== "own" && cur.k !== "cons" && cur.k !== "best10" && cur.k !== "pos2w" && cur.k !== "pos2w5" && cur.k !== "trial10") v.appendChild(b3BackfillNote(cur.k === "bandit"));
+    if (cur.k !== "own" && cur.k !== "cons" && cur.k !== "best10" && cur.k !== "pos2w" && cur.k !== "pos2w5" && cur.k !== "trial10" && cur.k !== "crowd" && cur.k !== "straddle") v.appendChild(b3BackfillNote(cur.k === "bandit"));
     cur.view(v);
   }
   function viewSandboxCompare(v, list) {   // one line per strategy: how each is doing
@@ -1293,6 +1298,10 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
         rows.push(line("Own signals", os2 ? (os2.server || "Sandbox demo") + " " + (os2.account || "") : "Pepperstone demo", o.map(function (r) { return Object.assign({}, r, { status: r.status === "Pending" ? "Waiting" : r.status }); }),
           (os2 && os2.currency) || (o[0] && o[0].currency) || "USD", DATA.best3 && DATA.best3.week, lr.length ? sum(lr.map(function (l) { return l.r_multiple; })) / lr.length : null,
           os2 ? (os2.lots_now + " now (" + os2.lots_rule + ")") : "demo auto-trader")); }
+      if (x.k === "crowd") { var cr = crowdRows();
+        rows.push(line("Own signal v1, crowd + price", sbxWhere(), cr, "USD", DATA.best10 && DATA.best10.week, null, ((cr[0] || {}).lots || 0.01) + " per position")); }
+      if (x.k === "straddle") { var sr = straddleRows();
+        rows.push(line("Market-close straddle", sbxWhere(), sr, "USD", DATA.best10 && DATA.best10.week, null, (((DATA.straddle_sbx || {}).cfg || {}).lots || "0.01") + " per position")); }
     });
     // 18 Dec 2026 (Arnold: "Separate live and archived strategies"): running ones first, the archived ones (no new orders) apart
     var head = ["Strategy", "Where", "Lots", "Since", "Closed", "Win rate", "Avg R", "Net"].concat(fx().period ? [] : ["This week"], ["Open or waiting"]);
@@ -1304,6 +1313,86 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
     if (archRows.length) v.appendChild(block("Archived", "Stopped: no new orders (anything still open runs to its own TP or stop). Their record since each started, kept for comparison.",
       table(head, archRows, numc)));
   }
+  // 18 Dec 2026 (Arnold: "Own signal is archived. Why do we have trades in VT demo??", then "Add them"): Own signal v1
+  // (crowd + price, Sandbox crowd_report.json) and the market-close straddle (Sandbox straddle_state.json), both on the
+  // Sandbox demo; one row per position, in the shape the compare table and the filters use
+  function sbxWhere() { var b = DATA.best10 || DATA.cons_sandbox || {}; return (b.server || "Sandbox demo") + (b.account ? " " + b.account : ""); }
+  function isoZ(s) { return s ? String(s).slice(0, 19) + "Z" : ""; }
+  function legStatus(p, done) { return !done ? "Open" : p > 0 ? "Win" : p < 0 ? "Loss" : "Breakeven"; }
+  function crowdRows() {
+    var out = [];
+    ((DATA.crowd || {}).trades || []).forEach(function (t) {
+      (t.legs || []).forEach(function (l) { var done = l.status === "done" && l.profit != null;
+        out.push({ at: isoZ(t.at), grp: "Own signal v1", side: t.side, lots: t.lots, kind: "market " + String(t.side || "").toUpperCase(), tp_no: l.leg,
+          entry: t.price, sl: t.sl, tp: l.tp, exit: l.exit, profit: done ? l.profit : null, status: legStatus(l.profit, done), note: l.why || "", trade: t.id }); }); });
+    return out;
+  }
+  function straddleRows() {
+    var out = [], days = (DATA.straddle_sbx || {}).days || {};
+    Object.keys(days).forEach(function (k) { var d = days[k];
+      (d.legs || []).forEach(function (l) { var done = l.profit != null && (l.exit != null || l.why);
+        out.push({ at: isoZ(d.at), grp: "Straddle", side: l.side, lots: l.lots, kind: "market " + String(l.side || "").toUpperCase(), entry: l.fill || l.price,
+          sl: l.sl, exit: l.exit, profit: done ? l.profit : null, status: legStatus(l.profit, done), note: l.why || "", best: l.best, weekend: !!d.weekend, day: k }); }); });
+    return out;
+  }
+  function sideTrialMoney(x) { return x == null ? "–" : el("span", { cls: x > 0 ? "win" : x < 0 ? "loss" : "", text: (x > 0 ? "+" : x < 0 ? "−" : "") + Math.abs(x).toFixed(2) + " USD" }); }
+  function sideTrialKpis(v, rows, first) {
+    var done = rows.filter(function (x) { return x.profit != null; });
+    v.appendChild(kpiRow([first, ["Positions closed", done.length], ["Win rate", winRate(done)],
+      ["Net", done.length ? (function (n) { return (n > 0 ? "+" : n < 0 ? "−" : "") + Math.abs(n).toFixed(2) + " USD"; })(sum(done.map(function (x) { return x.profit; }))) : "–"],
+      ["Open", rows.filter(function (x) { return x.status === "Open"; }).length]]));
+  }
+  function viewCrowd(v) {
+    var c = DATA.crowd || {}, g = c.cfg || {};
+    var rows = crowdRows().filter(function (x) { return orderOK(x, null, "Own signal v1"); });
+    var ids = {}; rows.forEach(function (x) { ids[x.trade] = 1; });
+    v.appendChild(el("p", { cls: "note", style: "margin-bottom:14px;max-width:80ch", text:
+      "Own signal v1, “crowd + price” (a trial since 7 Dec 2026 on the Sandbox demo, " + sbxWhere() + ", magic " + (c.magic || 260700) + "; never on a live account). " +
+      "When " + (g.min_channels || 2) + "+ quality channels (net R above 0 over the last " + (g.quality_days || 28) + " days, " + (g.quality_min_signals || 5) + "+ closed signals, not muted or blacklisted) post the same side within " +
+      (g.window_minutes || 30) + " min with entries within $" + (g.entry_usd || 5) + ", it opens two positions at market: TP $" + (g.tp1_usd || 5) + " and TP $" + (g.tp2_usd || 10) + ", stop $" + (g.stop_usd || 10) +
+      ", closed after " + (g.max_hours || 4) + " h. Skipped: price more than $" + (g.max_chase_usd || 3) + " past the crowd’s entry, against a trending market, in the New York pause, near high-impact news, while one is open or within " +
+      (g.gap_minutes || 30) + " min of a close. " + (c.new_orders === false ? (c.enabled === false ? "Switched off (best3.ini [crowd] enabled = no). " :
+        "Archived 18 Dec 2026 (Arnold: “Stop it”): no new orders (best3.ini [crowd] new_orders = no); an open one runs to its TP, stop or time exit. ") : "") +
+      "Not the same as “Own signals” (the tracker’s supply and demand setups). Results are the broker’s." }));
+    sideTrialKpis(v, rows, ["Trades", Object.keys(ids).length]);
+    var byT = {}; rows.forEach(function (x) { (byT[x.trade] = byT[x.trade] || []).push(x); });
+    var tr = ((c.trades || []).slice().reverse()).filter(function (t) { return byT[t.id]; }).map(function (t) {
+      var L = byT[t.id], leg = function (n) { var x = L.filter(function (y) { return y.tp_no === n; })[0]; return x ? (x.profit != null ? sideTrialMoney(x.profit) : "open") : "–"; };
+      var dn = L.filter(function (y) { return y.profit != null; });
+      return [dateOnly(isoZ(t.at)), timeOnly(isoZ(t.at)), t.side === "buy" ? "Buy" : "Sell", (t.channels || []).join(", "), t.regime || "", t.price, t.sl, leg(1), leg(2),
+        dn.length ? sideTrialMoney(sum(dn.map(function (y) { return y.profit; }))) : "–",
+        (function () { var ns = L.map(function (y) { return y.note; }).filter(Boolean);   // both reasons when the two closed differently
+          return ns.every(function (n) { return n === ns[0]; }) ? (ns[0] || "") : L.map(function (y) { return "TP" + y.tp_no + ": " + (y.note || "open"); }).join("; "); })()]; });
+    v.appendChild(block("Trades", "Newest first. Two positions per trade (TP1 and TP2), 0.01 lots each.",
+      tr.length ? table(["Date", "Time", "Side", "The crowd (channels)", "Market", "Entry", "Stop", "TP1", "TP2", "Net", "How closed"], tr, { num: [5, 6, 7, 8, 9], wrap: [3, 10], cls: "compact" }) : empty("No trades in this period.")));
+    var ev = (c.events || []).filter(function (e) { return inPeriod(Date.parse(isoZ(e.at))) && sideOK(e.side); }).slice().reverse().slice(0, 60);
+    if (ev.length) v.appendChild(block("Crowds seen", "Every time " + (g.min_channels || 2) + "+ quality channels agreed, newest first (the report keeps the latest " + (c.events || []).length + "), and what it did.",
+      table(["Date", "Time", "Side", "Channels", "Crowd’s entry", "What it did"], ev.map(function (e) {
+        return [dateOnly(isoZ(e.at)), timeOnly(isoZ(e.at)), e.side === "buy" ? "Buy" : "Sell", (e.channels || []).join(", "), e.crowd_entry, e.result || ""]; }),
+        { num: [4], wrap: [3, 5], cls: "compact" })));
+  }
+  function viewStraddleSbx(v) {
+    var s = DATA.straddle_sbx || {}, g = s.cfg || {}, pip = function (n) { return n == null ? "?" : n + " pips ($" + (n / 10) + ")"; };
+    var rows = straddleRows().filter(function (x) { return orderOK(x, null, "Straddle"); });
+    var days = {}; rows.forEach(function (x) { days[x.day] = 1; });
+    v.appendChild(el("p", { cls: "note", style: "margin-bottom:14px;max-width:80ch", text:
+      "Market-close straddle (since 1 Dec 2026; Friday’s close held over the weekend since 9 Dec, Arnold: “Build it”). " + (g.seconds_before || 15) + " s before gold’s daily close, one BUY and one SELL at market, " +
+      (g.lots || "0.01") + " lots each, each with its stop " + pip(+g.stop_pips) + " from its own price and no TP. A position +" + pip(+g.breakeven_at_pips) + " in profit: stop to its entry; +" +
+      pip(+g.lock_at_pips) + ": stop to +" + pip(+g.lock_pips) + "; then " + (g.trail_add_pips || 20) + " pips more for every further " + (g.trail_every_pips || 50) + ". Stops only tighten. " +
+      "On this Sandbox demo (" + sbxWhere() + "): " + (s.new_orders === false ? "off (best3.ini [straddle]). " :
+        [s.daily ? "Monday to Thursday" : "", s.weekend ? "Friday’s close, held over the weekend into Monday’s open" : ""].filter(Boolean).join(" and ") + ". ") +
+      "Live 1 runs the same rule on its own account. Results are the broker’s." }));
+    sideTrialKpis(v, rows, ["Straddles", Object.keys(days).length]);
+    var dd = Object.keys(days).sort().reverse().map(function (k) {
+      var L = rows.filter(function (x) { return x.day === k; }), side = function (sd) { var x = L.filter(function (y) { return y.side === sd; })[0];
+        return x ? [x.entry, x.exit != null ? x.exit : "open", x.profit != null ? sideTrialMoney(x.profit) : "–", x.note] : ["–", "–", "–", ""]; };
+      var b = side("buy"), se = side("sell"), dn = L.filter(function (y) { return y.profit != null; });
+      return [dateOnly(k + "T12:00:00Z"), L[0].weekend ? "Weekend" : "Overnight"].concat(b.slice(0, 3), se.slice(0, 3),
+        [dn.length ? sideTrialMoney(sum(dn.map(function (y) { return y.profit; }))) : "–", [b[3] ? "Buy: " + b[3] : "", se[3] ? "Sell: " + se[3] : ""].filter(Boolean).join("; ")]); });
+    v.appendChild(block("Straddles", "Newest first, by the trading day whose close they were placed at (New York; a Friday close is just after midnight Nairobi).",
+      dd.length ? table(["Close of", "Held", "Buy fill", "Buy exit", "Buy", "Sell fill", "Sell exit", "Sell", "Net", "How closed"], dd, { num: [2, 3, 4, 5, 6, 7, 8], wrap: [9], cls: "compact" })
+        : empty("No straddle on the Sandbox in this period" + (s.weekend && !s.daily ? " (it trades Friday’s close only)." : "."))));
+  }
   function viewOwn(v) {   // own signals: the tracker's own setups, on trial on the Sandbox demo
     var os2 = DATA.own_sandbox, rows = ownRows().filter(function (x) { return orderOK(x, null, "Own signals"); }).sort(function (a, b) { return (a.at || "") < (b.at || "") ? 1 : -1; });
     var cur = (os2 && os2.currency) || (rows[0] && rows[0].currency) || "USD";
@@ -1311,7 +1400,9 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
     var lr = ownLegs().filter(function (l) { return legOK(l); }), lw = lr.filter(function (l) { return l.r_multiple > 0; }).length;
     var money = function (x) { return x == null ? "" : (x > 0 ? "+" : x < 0 ? "−" : "") + Math.abs(x).toFixed(2) + " " + cur; };
     v.appendChild(el("p", { cls: "note", style: "margin-bottom:14px;max-width:80ch", text:
-      "The tracker’s own setups (not from any channel). " + (os2 ? "Since 16 Nov they trade on the Sandbox demo (" + (os2.server || "") + ", account " + (os2.account || "") + "): " +
+      "The tracker’s own setups (not from any channel). " + (os2 && os2.new_orders === false ?   // 18 Dec 2026 (Arnold: "Own signal is archived. Why do we have trades in VT demo??")
+        "Archived: no orders since 20 Nov (best3.ini [own] new_orders = no); they traded on the Sandbox demo (" + (os2.server || "") + ", account " + (os2.account || "") + ") from 16 Nov, before that on the Pepperstone demo. The tracker still spots and scores them (below), nothing is placed. Not the same as “Own signal v1 (crowd + price)”, a separate trial with its own page. "
+        : os2 ? "Since 16 Nov they trade on the Sandbox demo (" + (os2.server || "") + ", account " + (os2.account || "") + "): " +
         os2.lots_now + " lots now (" + os2.lots_rule + "), at most " + os2.max_open + " open, their own daily loss limit " + os2.day_limit + "%. Earlier orders were on the Pepperstone demo. "
         : "Their orders are on the demo MT5" + (rows.length ? "" : " (not published on the website; the tracker’s own scoring is below)") + ". ") +
       "Never copied to a live account. MT5 results are the broker’s; “scored” is the tracker’s own scoring of the same signals (channel “Own signals”)." }));
