@@ -1576,6 +1576,19 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
           c ? el("span", { cls: c.r > 0 ? "win" : c.r < 0 ? "loss" : "", text: signed(c.r, 1) + "R" }) : "–", c ? pct(c.w, c.n) : "–", c ? Object.keys(c.ids).length : 0,
           o.length ? mcell(sumP(o)) : "–", o.length, note];
       });
+      // 18 Dec 2026 (Arnold: "I am struggling to reconcile those totals"): the other channels' positions this week (copied
+      // before the switch to earned places, or a place lost this week) and the total, which is the Net above
+      var hn = held.map(function (r) { return r.grp; }), oth = {}, othN = 0, othP = 0, allP = 0, allN = 0;
+      done.forEach(function (t) { if (t.grp) oth[t.grp] = 1; });
+      Object.keys(oth).forEach(function (g) { var o = ours(g); if (!o.length) return; allN += o.length; allP += sumP(o);
+        if (hn.indexOf(g) < 0) { othN += o.length; othP += sumP(o); } else delete oth[g]; });
+      var othG = Object.keys(oth).filter(function (g) { return ours(g).length; });
+      if (hrows.length && othN) {
+        var blank = function (lbl, p, n, nt) { return ["", el("b", { text: lbl }), "", "", "", "", "", "", "", mcell(p), n, nt]; };
+        hrows.push(blank("Other channels (" + othG.length + ")", othP, othN, "Not earned places: copied before the switch to earned places on 18 Dec (the weekly top 10), or a place lost this week. Biggest: " +
+          othG.map(function (g) { return [g, sumP(ours(g))]; }).sort(function (x, y) { return Math.abs(y[1]) - Math.abs(x[1]); }).slice(0, 4).map(function (x) { return x[0] + " " + money(x[1]); }).join(", ")));
+        hrows.push(blank("Total this week", allP, allN, "All this strategy’s closed positions since Sunday 23:00 Nairobi: the Net above when the period is This week"));
+      }
       v.appendChild(block("This week’s channels: earned places", "Week of " + (EARN.week || b.week || "–") + ": " + (EARN.places || []).length + " of " + EARN.cap +
         " places held" + ((EARN.places || []).length < EARN.cap ? " (the rest stay empty until a channel passes the bar)" : "") + ", judged " + when(EARN.at) +
         ". “8 weeks”: the record that earned the place (the 8 weeks before the week, backfill and live, every TP, R after costs less 0.05R a position); " +
@@ -3064,8 +3077,10 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
     }
     // the Strategy Optimizer (24 Nov 2026): proposals only
     var op = a.optimizer;
-    v.appendChild(block("Strategy Optimizer (proposals only)", "Once a week (Saturday 03:00 Nairobi, markets closed; or /audit optimize in Telegram) it replays Best of 10 with the Sandbox’s settings over the last 8 complete weeks and tries ONE change at a time: channels copied, win floor, mid-week pause, chase limit, stop trailing. " +
-      "It replays the weekly ranking: since 18 Dec 2026 the Sandbox copies earned places with its entry filters off, which it doesn’t model, so its proposals no longer describe the Sandbox. " +
+    var opE = !!(op && op.settings && op.settings.earned);   // 18 Dec 2026: the replay of the Sandbox's earned places
+    v.appendChild(block("Strategy Optimizer (proposals only)", "Once a week (Saturday 03:00 Nairobi, markets closed; or /audit optimize in Telegram) it replays Best of 10 as the Sandbox runs it over the last 8 complete weeks and tries ONE change at a time: " +
+      (opE ? "how many earned places, the weeks-up bar, the signals bar, stop trailing. It replays the earned places: each week’s places judged at its start on the 8-week record and copied in full (every signal, every TP, no entry filters); channels blacklisted now are kept out of every week. Its own weekly top 10 is shown for comparison only, never proposed (ranked on the week before, not the 28-day ranking the Sandbox used). "
+        : "channels copied, win floor, mid-week pause, chase limit, stop trailing. " + (op ? "This run is from before 18 Dec 2026: it replayed the weekly ranking, not the earned places the Sandbox copies now; the next run replays those. " : "")) +
       "A change is proposed only when it made at least $50 / 10% more, did at least as well in both halves, and its worst drop is no more than 10% deeper. It never changes a setting: say “apply proposal N to the Sandbox” to try one there first. Not modelled: each account’s max open trades and loss limits, consensus and ladder, the per-account picks.",
       !op ? empty("No run yet: the first is Saturday 03:00 Nairobi (or /audit optimize).") : el("div", null, [
         kpiRow([["Run", when(op.at)], ["Weeks", (op.weeks || []).length ? dateOnly(new Date(Date.parse(op.weeks[0]) + 864e5).toISOString()) + " – " + dateOnly(new Date(Date.parse(op.weeks[op.weeks.length - 1]) + 7 * 864e5).toISOString()) : "–"],
@@ -3074,7 +3089,10 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
           return [(i + 1) + ". " + r.label, ucell(r.net, 0), ucell(r.delta, 0), usd(-r.dd, 0), r.up + " of " + (op.weeks || []).length]; }), { num: [1, 2, 3, 4], wrap: [0], cls: "compact" })
           : el("p", { cls: "note", text: "No change was clearly better: the current settings stay." }),
         table(["Change tried", "Net", "vs now", "Worst drop", "Weeks up", "Verdict"], (op.tried || []).slice().sort(function (x, y) { return y.delta - x.delta; }).map(function (r) {
-          return [r.label, ucell(r.net, 0), ucell(r.delta, 0), usd(-r.dd, 0), r.up + " of " + (op.weeks || []).length, r.proposed ? "Proposed" : (r.why || []).join(", ")]; }), { num: [1, 2, 3, 4], wrap: [0, 5], cls: "compact" })])));
+          return [r.label, ucell(r.net, 0), ucell(r.delta, 0), usd(-r.dd, 0), r.up + " of " + (op.weeks || []).length, r.proposed ? "Proposed" : (r.why || []).join(", ")]; }), { num: [1, 2, 3, 4], wrap: [0, 5], cls: "compact" }),
+        opE && op.places_by_week ? table(["Week of (replay)", "Earned places", "Net that week"], (op.weeks || []).map(function (w, i) {
+          var pl = op.places_by_week[w] || [];
+          return [w, pl.length ? pl.join(", ") : "none passed the bar", ucell((op.current.weekly || [])[i] || 0, 0)]; }), { num: [2], wrap: [1], cls: "compact" }) : null])));
     // the Auditor
     if (au) {
       var names2 = { consensus: "Consensus", ladder: "Ladder", best10: "Best of 10" };
