@@ -2447,12 +2447,12 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
       // 21 Dec 2026 (Arnold: "Apply to live"): Best of 10 on a live account = its earned places
       LE ? el("p", { cls: "b10help", style: "max-width:90ch", text: "Best of 10 on " + who + " copies its earned places (“Earned place”, listed first), not a weekly top 10: up to " + LEcap +
         " channels that passed the 8-week bar on their whole record, judged at the start of each week and kept until they fail it; empty places stay empty, and within the week a place is never paused, muted or swapped. " +
-        "There are no strong candidates. The rest of the list is Best of 10’s 50 best channels by its score (net R × win rate on every TP, " + (B.scores_basis || "last week") + ") and any channel in a saved choice, to pick from for Manual selection. " +
+        "There are no strong candidates. The rest of the list is every channel the tracker watches, by Best of 10’s score (net R × win rate on every TP, " + (B.scores_basis || "last week") + "; channels with no signal last week at the end), to pick from for Manual selection. " +
         "“+ Add” makes a channel one of yours (Manual selection: copied next to the places, or alone with Best of 10 off); “Never” keeps a channel out, an earned place included (no other channel takes it). " +
         "Sessions and Side work on every copied channel: lit = copied; a limit stays with the channel by name. " +
         "Sessions are by when the channel posts, London time: Asia 22:00–07:00 (01:00–10:00 Nairobi), London 07:00–12:00 (10:00–15:00), London + New York 12:00–17:00 (15:00–20:00), New York 17:00–22:00 (20:00–01:00); the numbers are the last 28 days’ R in each. " +
         "Changes are sent through the tracker’s bot: tap Start, then Apply. Only " + tgt.label + "’s owner or the admin can confirm." }) :
-      el("p", { cls: "b10help", style: "max-width:90ch", text: (T.basis === "best10" ? "Best of 10’s own ranking: the 50 best channels by its score (net R × win rate on every TP, " + (B.scores_basis || "last week") + "), plus this week’s top " + N + ", the strong candidates and any channel in a saved choice when they are not among them (“28-day R” and “Votes” are the consensus’s)." :
+      el("p", { cls: "b10help", style: "max-width:90ch", text: (T.basis === "best10" ? "Every channel the tracker watches, by Best of 10’s score (net R × win rate on every TP, " + (B.scores_basis || "last week") + "; channels with no signal last week at the end), plus any channel in a saved choice (“28-day R” and “Votes” are the consensus’s)." :
         "The consensus ranking’s top 50 (28-day net R, week of " + (T.week_start ? dateOnly(T.week_start) : "–") + ").") + " This week’s top " + N + " come first, then the strong candidates (Extra #1, #2 …), then the channels that would qualify for the ranking (" + minSig + "+ signals, positive" + (minWin ? ", win rate " + Math.round(minWin * 100) + "%+" : "") + ") by Best of 10’s score (net R × win rate on every TP, " + (B.scores_basis || "last week") + "). " +
         "“+ Add” makes a channel one of yours (" + (MODES ? "Manual selection copies only these; on Best of 10 the tab switches to one with “My channels”" : "the tab switches to one with “My channels”") + "); “Never” leaves a channel out even when it ranks or is a strong candidate, and the next best takes its place. " +
         "Sessions and Side work on every copied channel (top " + N + ", Extra or yours): lit = copied; a limit stays with the channel by name, so it applies whenever the channel is copied, also after Monday’s re-rank. " +
@@ -4562,7 +4562,7 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
 <script>
 (function () {
   "use strict";
-  var SRC = "https://raw.githubusercontent.com/MagotoA/XAUUSD-tracker/data/data.json", EVERY_MIN = 3, VER = "e1e78c47ba98", KEY = "gst-password";
+  var SRC = "https://raw.githubusercontent.com/MagotoA/XAUUSD-tracker/data/data.json", EVERY_MIN = 3, VER = "d09c69e9f84f", KEY = "gst-password";
   var form = document.getElementById("unlock"), pw = document.getElementById("pw"),
       remember = document.getElementById("remember"), err = document.getElementById("unlock-error"),
       lockBtn = document.getElementById("lock"), loading = document.getElementById("loading");
