@@ -2310,7 +2310,10 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
       var own = n.filter(function (g) { return tops.indexOf(g) < 0 && extra.indexOf(g) < 0; });
       var waNow = spToday.filter(function (g) { return isWA(g) && own.indexOf(g) < 0; });   // the WhatsApp group(s) of the day (1 Dec 2026)
       var total = tops.length + extra.length + own.length + waNow.length;
-      sumHead.textContent = "Selected for " + who + ": " + total + " channel" + (total === 1 ? "" : "s") + (effNow ? (man && tgt && tgt.rules === false ? " (copied whatever the channel rules say: Safety rules on picked channels is off)" : " (paused, muted and blacklisted ones sit out: see below)") : "") +
+      // 21 Dec 2026: earned places (LE) never sit out within the week; only the account's own channels can, with the safety rules on
+      var offRules = !!tgt && tgt.rules === false;
+      var leSit = LE && top ? " (earned places are never paused, muted or swapped within the week" + (own.length ? (offRules ? "; your own channels are copied whatever the channel rules say" : "; your own channels sit out while paused, muted or blacklisted: see below") : "") + ")" : null;
+      sumHead.textContent = "Selected for " + who + ": " + total + " channel" + (total === 1 ? "" : "s") + (effNow ? (leSit !== null ? leSit : man && offRules ? " (copied whatever the channel rules say: Safety rules on picked channels is off)" : " (paused, muted and blacklisted ones sit out: see below)") : "") +
         (outTop.length ? " (" + outTop.length + (LE ? " earned place" + (outTop.length === 1 ? "" : "s") + " marked Never: not copied, no other channel takes " + (outTop.length === 1 ? "it" : "them") + ")"
           : (psOn() ? " of the sessions’ top " + N + "s marked Never: the next best in each of their sessions stand"
           : " of the top " + N + " marked Never: the next best stand" + (outTop.length === 1 ? "s" : "")) + " in)") : "") +
@@ -4559,7 +4562,7 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
 <script>
 (function () {
   "use strict";
-  var SRC = "https://raw.githubusercontent.com/MagotoA/XAUUSD-tracker/data/data.json", EVERY_MIN = 3, VER = "049d565d9de2", KEY = "gst-password";
+  var SRC = "https://raw.githubusercontent.com/MagotoA/XAUUSD-tracker/data/data.json", EVERY_MIN = 3, VER = "e1e78c47ba98", KEY = "gst-password";
   var form = document.getElementById("unlock"), pw = document.getElementById("pw"),
       remember = document.getElementById("remember"), err = document.getElementById("unlock-error"),
       lockBtn = document.getElementById("lock"), loading = document.getElementById("loading");
