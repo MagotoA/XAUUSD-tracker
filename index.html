@@ -3986,7 +3986,10 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
     ["stop_usd", "S", "usd", "Consensus stop $", "Stop this many dollars from the entry (10 = 100 pips). Bigger = more lost at each stop. $1 – $50."],
     ["news_min", "N", "int", "News filter (min)", "No new orders (any strategy) this many minutes either side of high-impact US news. 0 = off. 0 – 120."],
     ["cooldown_min", "C", "int", "Pause after opposite consensus (min)", "No consensus or ladder order this many minutes after a consensus the other way (Best of 10 doesn’t use it). 0 = off. 0 – 120."],
-    ["max_delay", "F", "int", "Order time limit (min)", "No order (any strategy) if the signal is older than this when it reaches the account. 1 – 10."],
+    // 21 Dec 2026 (Arnold: "Is this accurate? We updated this..", then "Update the wording"): when the clock starts per
+    // strategy (executor.place: the consensus trade's posted_at; copier.place: complete_at or posted_at) and that it only
+    // decides whether an order goes in (copier: limits expire after 4 h, a waiting pick after WAIT_MINUTES = 60)
+    ["max_delay", "F", "int", "Order time limit (min)", "No new order from any strategy once the signal is older than this when the account sees it: for the consensus and its ladder order, counted from the post that formed the consensus; for Best of 10 and Manual selection, from when the signal became complete (the message with its stop and TPs). It decides only whether an order goes in: an order placed in time can still wait (up to 4 h; 60 min for picks waiting for their price). 1 – 10."],
     ["ladder_stop", "K", "usd", "Ladder stop $", "Stop this many dollars from the ladder’s entry. Bigger = more lost at each stop. $1 – $50."],
     ["max_risk", "Z", "int", "Max risk per order %", "No single order or position (any strategy) can lose more than this share of the balance at its stop: a bigger one is cut down to the largest size that fits. Can be lowered here, not raised above the admin’s cap."],
     // each strategy's own rules (23 Nov 2026, Arnold's sheet; not set = the demo's rules, as before)
@@ -4021,7 +4024,7 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
     max_risk: "No single order or position can lose more than this share of the balance at its stop: a bigger one is cut down to the largest size that fits. Can be lowered here, not raised above the admin’s cap.",
     day_limit: "No new orders from any strategy once the day’s loss (closed + open, all strategies) reaches this. 5 – 50.",
     week_limit: "0 = off. No new order from any strategy if the week could lose more than this. 0 – 80.",
-    max_delay: "No order (any strategy) if the signal is older than this when it reaches the account. 1 – 10.",
+    max_delay: "No new order from any strategy once the signal is older than this when the account sees it: for the consensus and its ladder order, counted from the post that formed the consensus; for Best of 10 and Manual selection, from when the signal became complete (the message with its stop and TPs). It decides only whether an order goes in: an order placed in time can still wait (up to 4 h; 60 min for picks waiting for their price). 1 – 10.",
     ny_pause: "No new orders from any strategy 16:00 – 18:00 Nairobi (08:00 – 10:00 New York: US data and the New York open), so the market can settle. On by default; switch it off to trade through it." };
   function fixedOf(a) { return (a && a.fixed) || {}; }
   // the Strategies grid (21 Dec 2026 audit, Arnold: "We need the column for Best of 10. Once you select Manual, the table
@@ -4494,7 +4497,7 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
 <script>
 (function () {
   "use strict";
-  var SRC = "https://raw.githubusercontent.com/MagotoA/XAUUSD-tracker/data/data.json", EVERY_MIN = 3, VER = "921c485a3b2e", KEY = "gst-password";
+  var SRC = "https://raw.githubusercontent.com/MagotoA/XAUUSD-tracker/data/data.json", EVERY_MIN = 3, VER = "66c38e28b119", KEY = "gst-password";
   var form = document.getElementById("unlock"), pw = document.getElementById("pw"),
       remember = document.getElementById("remember"), err = document.getElementById("unlock-error"),
       lockBtn = document.getElementById("lock"), loading = document.getElementById("loading");
