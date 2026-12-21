@@ -33,6 +33,10 @@ h2 { font-size: 17px; font-weight: 650; margin: 0; }
 h3 { font-size: 15px; font-weight: 650; margin: 0 0 8px; }
 p { margin: 0; }
 .note { color: var(--muted); font-size: 13px; }
+/* 21 Dec 2026: long explanations show their first lines, "More" opens them (clampTexts) */
+.clampbox.clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+td .clampbox.clamp { -webkit-line-clamp: 3; line-clamp: 3; }
+button.link.more { font-size: 12px; white-space: nowrap; }
 :focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; border-radius: 4px; }
 button { font: inherit; color: inherit; }
 button.link { background: none; border: 0; padding: 0; color: var(--gold); cursor: pointer; text-decoration: underline; }
@@ -456,6 +460,33 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
     sec.classList.toggle("folded", folded);
     if (b) b.setAttribute("aria-expanded", folded ? "false" : "true");
     if (k) { if (folded) FOLD[k] = 1; else delete FOLD[k]; }
+  }
+  // 21 Dec 2026 (Arnold: "We should be able to collapse or show less of these details across the website tabs. They
+  // literary cover 3/4 of the pages!"): a paragraph longer than 220 characters (a table note: 260) shows its first 2
+  // lines (3 in a table) and a "More" link; "Full texts" (next to Collapse all) shows every text in full on every tab,
+  // remembered in this browser; a text opened with More stays open through the page's refreshes until the page reloads.
+  var TEXTS_FULL = (function () { try { return localStorage.getItem("gst_texts") === "full"; } catch (e) { return false; } })(), OPEN_TEXTS = {};
+  function clampTexts(v) {
+    if (TEXTS_FULL) return 0;
+    var n = 0;
+    v.querySelectorAll("p, td.note, div.note").forEach(function (p) {
+      if (p.closest(".savebar") || p.querySelector("input, select, textarea, button, table, .clampbox")) return;
+      var t = (p.textContent || "").trim();
+      if (t.length < (p.tagName === "TD" ? 260 : 220)) return;
+      var key = state.v + "|" + t.slice(0, 80), box = el("span", { cls: "clampbox" }), btn = el("button", { cls: "link more", type: "button" });
+      while (p.firstChild) box.appendChild(p.firstChild);
+      var set = function (open) {
+        box.classList.toggle("clamp", !open);
+        btn.textContent = open ? "Less" : "More";
+        btn.setAttribute("aria-expanded", open ? "true" : "false");
+        if (open) OPEN_TEXTS[key] = 1; else delete OPEN_TEXTS[key];
+      };
+      btn.addEventListener("click", function () { set(box.classList.contains("clamp")); });
+      p.appendChild(box); p.appendChild(document.createTextNode(" ")); p.appendChild(btn);
+      set(!!OPEN_TEXTS[key]);
+      n++;
+    });
+    return n;
   }
   function block(title, note, body, extra) {
     var key = state.v + "|" + title, sec;
@@ -4225,12 +4256,15 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
     v.textContent = "";
     POST = [];
     ({ overview: viewOverview, consensus: viewConsensus, channels: viewChannels, live: viewLive, account: viewAccount, best3: viewBest3, analytics: viewAnalytics, history: viewHistory, agents: viewAgents, settings: viewSettings }[state.v] || viewOverview)(v);
-    var secs = v.querySelectorAll("section.block");
-    if (secs.length > 1) {   // collapse or expand every section of this tab at once
+    var secs = v.querySelectorAll("section.block"), clamped = clampTexts(v);
+    if (secs.length > 1 || clamped || TEXTS_FULL) {   // collapse or expand every section of this tab at once; long texts short or full
       var all = function (folded) { v.querySelectorAll("section.block").forEach(function (s) { setFold(s, folded); }); saveFold(); if (!folded) render(); };
-      v.insertBefore(el("div", { cls: "foldbar" }, [
+      var texts = el("button", { cls: "link", type: "button", title: TEXTS_FULL ? "Show the first lines of each long explanation, with More" : "Show every explanation in full, on every tab",
+        on: { click: function () { TEXTS_FULL = !TEXTS_FULL; try { localStorage.setItem("gst_texts", TEXTS_FULL ? "full" : "short"); } catch (e) { /* private mode */ } render(); } } },
+        [TEXTS_FULL ? "Short texts" : "Full texts"]);
+      v.insertBefore(el("div", { cls: "foldbar" }, (secs.length > 1 ? [
         el("button", { cls: "link", type: "button", on: { click: function () { all(true); } } }, ["Collapse all"]),
-        el("button", { cls: "link", type: "button", on: { click: function () { all(false); } } }, ["Expand all"])]), v.firstChild);
+        el("button", { cls: "link", type: "button", on: { click: function () { all(false); } } }, ["Expand all"])] : []).concat([texts])), v.firstChild);
     }
     POST.forEach(function (f) { f(); });
   }
