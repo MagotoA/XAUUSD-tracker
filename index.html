@@ -4362,7 +4362,7 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
 <script>
 (function () {
   "use strict";
-  var SRC = "https://raw.githubusercontent.com/MagotoA/XAUUSD-tracker/data/data.json", EVERY_MIN = 3, KEY = "gst-password";
+  var SRC = "https://raw.githubusercontent.com/MagotoA/XAUUSD-tracker/data/data.json", EVERY_MIN = 3, VER = "fa1b1b7b0a1e", KEY = "gst-password";
   var form = document.getElementById("unlock"), pw = document.getElementById("pw"),
       remember = document.getElementById("remember"), err = document.getElementById("unlock-error"),
       lockBtn = document.getElementById("lock"), loading = document.getElementById("loading");
@@ -4404,11 +4404,30 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
     document.body.classList.add("locked"); form.hidden = false; loading.hidden = true; lockBtn.hidden = true;
     err.textContent = message || ""; pw.focus();
   }
+  // 21 Dec 2026 (Arnold: "Website is not fixed still! The long texts, settings tab etc!"): this page only re-reads its
+  // data, so a tab opened before a page update kept showing the old page. The data now says which page it was published
+  // with (page_ver); when that differs, the page reloads itself as a fresh copy (?v=<version>), at most once every
+  // 5 minutes for the same version (GitHub Pages can take a minute or two to serve the new page).
+  function newerPage(data) {
+    var v = data && data.page_ver;
+    if (!v || !VER || v === VER) return false;
+    try {
+      var t = JSON.parse(sessionStorage.getItem("gst_page_try") || "{}");
+      if (t.v === v && Date.now() - t.at < 5 * 60000) return false;
+      sessionStorage.setItem("gst_page_try", JSON.stringify({ v: v, at: Date.now() }));
+      if (password && !stored()) sessionStorage.setItem("gst_pw_once", password);   // not remembered: kept for this reload only
+    } catch (e) { return false; }
+    var u = new URL(location.href);
+    u.searchParams.set("v", v);
+    location.replace(u.toString());
+    return true;
+  }
   async function open(pass, fromForm) {
     try {
       var data = await load(pass);
       password = pass;
       if (fromForm) store(remember.checked ? pass : null);
+      if (newerPage(data)) return;
       show(data);
     } catch (e) {
       if (e && e.kind === "password") { store(null); locked(fromForm ? e.msg : ""); }
@@ -4424,9 +4443,11 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
       .then(function (a) { GST.addMonth(a); })
       .catch(function (e) { GST.loadFailed(m, (e && e.msg) || "failed"); });
   });
+  var once = null;
+  try { once = sessionStorage.getItem("gst_pw_once"); sessionStorage.removeItem("gst_pw_once"); } catch (e) { once = null; }
   if (!window.crypto || !crypto.subtle || !window.DecompressionStream) {
     locked("This browser is too old to open the dashboard. Use a recent Chrome, Edge, Safari or Firefox.");
-  } else if (stored()) { document.body.classList.add("locked"); loading.hidden = false; open(stored(), false); }
+  } else if (stored() || once) { document.body.classList.add("locked"); loading.hidden = false; open(stored() || once, false); }
   else locked("");
 })();
 </script>
