@@ -1465,6 +1465,8 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
       "Since 16 Dec 2026 ~19:00 Nairobi, on the Pepperstone demo (" + (b.server || "") + ", account " + (b.account || "") + "), its own MT5 copy, magic 260750: " +
       "every signal " + (picked.length ? "of the " + picked.length + " channels picked (" + picked.join(", ") + ")" : "of the channels picked") +
       " is copied as it is posted, every TP, " + b.lots + " lots per TP, waiting at the channel’s price like Live 2’s picked channels, stops at most $10 away. " +
+      // 21 Dec 2026: the far-TP1 early breakeven and the laddered entry, from the trial's own settings (its report's extra_rules)
+      (b.extra_rules && b.extra_rules.length ? "Since 21 Dec 2026: " + b.extra_rules.join("; ") + ". " : "") +
       "No news, chase, past-TP1, one-at-a-time, 2-losses, duplicate or opposite-signal rules; copied whatever the mute, blacklist or pause say. " +
       "Nothing else trades this demo. The ranking in its record is kept for the record only. Last update " + (b.updated ? when(b.updated) : "–") + "." }));
     v.appendChild(el("dl", { cls: "kpis", style: "margin-bottom:14px" }, [["Signals copied", nSig(pos)], ["Positions closed", done.length], ["Win rate", winRate(done)],
@@ -3847,7 +3849,10 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
     ["best10_channel_gap", "Gp", "int", "Minutes between signals of one channel", "Best of 10: after a channel’s signal is copied, its next signals posted within this many minutes are not copied (so one channel can’t stack trades). 0 = off, 0 – 240."],
     ["best10_max_per_channel", "Mc", "int", "Max open per channel", "Best of 10: at most this many positions and waiting orders from any one channel at once; a new signal takes only the room left, nearest TPs first. 0 = no limit. 0 – 20. The account’s Max open trades still applies on top."],
     // 16 Dec 2026 (Arnold: "The channels posts a better price but our rules dont allow for price to retrace"): code "Wp"
-    ["best10_wait_price", "Wp", "bool", "Picked channels wait for their price", "Best of 10, channels of your own only: when price has already run past the channel’s entry, wait for it as a limit at the channel’s price instead of skipping the signal ($3 chase / past TP1), and keep the waiting order if price touches TP1 first (removed after 60 min, once price is $10 (100 pips) away from it, or when the signal closes). Off = the same rules as every channel."]];
+    ["best10_wait_price", "Wp", "bool", "Picked channels wait for their price", "Best of 10, channels of your own only: when price has already run past the channel’s entry, wait for it as a limit at the channel’s price instead of skipping the signal ($3 chase / past TP1), and keep the waiting order if price touches TP1 first (removed after 60 min, once price is $10 (100 pips) away from it, or when the signal closes). Off = the same rules as every channel."],
+    // 21 Dec 2026 (Arnold: "deploy to live as an option for one to choose"): codes "Eb" and "Ld" (portal.py)
+    ["best10_early_be", "Eb", "bool", "Far TP1: early breakeven", "Best of 10: for a signal whose TP1 is more than 70 pips away, once price is 50 pips in profit (before TP1), 75% of its open positions (the farthest TPs first) move their stop to breakeven; the split trail carries on at TP1. Off = stops move only at TP1."],
+    ["best10_ladder", "Ld", "bool", "Laddered entry", "Best of 10: 50% of each new signal’s positions (the farthest TPs) at the channel’s price as now, 30% wait as limits $2 better and 20% (the nearest TPs, TP1 first) $5 better, with the same stop. A ladder order is removed if price reaches TP1 first, when the signal closes, or after 4 h. Off = every position at the channel’s price."]];
   // the Settings tab's layout (23 Nov 2026, Arnold's sheet: "The settings tab..should appear in a similar format.
   // Reorganise/group appropriately"; chose "Layout now, new rules next"): General = the whole account, Live 1 / 2 / 3
   // side by side (the chosen account's column can be changed); then one grid with a column per strategy for the chosen
@@ -3886,6 +3891,11 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
     // 16 Dec 2026 (Arnold: "The channels posts a better price but our rules dont allow for price to retrace")
     ["Picked channels wait for their price", "Best of 10, channels of your own only: a signal whose price has already run more than $3 past the channel’s entry (or past TP1) is not skipped; a limit waits at the channel’s price, and it is kept if price touches TP1 first (removed after 60 min, once price is $10 (100 pips) away from it, or when the signal closes). Replay 11 Nov – 16 Dec: on 𝙓𝘼𝙐𝙐𝙎𝘿_𝙑𝙄𝙋_𝙎𝙄𝙂𝙉𝘼𝙇𝙎 +$256 → +$884 (drop $259 → $224); on every channel together it lost (+$1,180 → +$92), so it is for chosen channels only. Off = the same rules as every channel.",
       function () { return "–"; }, function () { return "–"; }, "best10_wait_price"],
+    // 21 Dec 2026 (Arnold: "deploy to live as an option for one to choose"; replays\2026-12-21_early_be)
+    ["Far TP1: early breakeven", "Best of 10: a signal whose TP1 is more than 70 pips away gets 75% of its open positions (the farthest TPs first) to breakeven once price is 50 pips in profit, before TP1; the split trail carries on at TP1. Replay 11 Nov – 21 Dec, signals with TP1 over 70 pips: those the live accounts copy −$637 → −$570, worst drop $1,007 → $842; the Pepperstone trial’s 9 channels +$712 → +$462 (it costs there). 𝙓𝘼𝙐𝙐𝙎𝘿_𝙑𝙄𝙋_𝙎𝙄𝙂𝙉𝘼𝙇𝙎 never posts TP1 that far, so it changes nothing for it.",
+      function () { return "–"; }, function () { return "–"; }, "best10_early_be"],
+    ["Laddered entry", "Best of 10: 50% of each new signal’s positions (the farthest TPs) at the channel’s price, 30% wait as limits $2 better and 20% (the nearest TPs) $5 better, same stop; removed if price reaches TP1 first, when the signal closes, or after 4 h. With 4 TPs: 2 at the channel’s price, TP2 $2 better, TP1 $5 better. A $5 fill often means the signal is failing, but that position then risks $5 less. Replay 11 Nov – 21 Dec, 0.01 lots per TP: 𝙓𝘼𝙐𝙐𝙎𝘿_𝙑𝙄𝙋_𝙎𝙄𝙂𝙉𝘼𝙇𝙎 +$1,019 → +$1,270 (worst drop $195 → $192); the Pepperstone trial’s 9 channels +$2,682 → +$2,621 (drop $453 → $544).",
+      function () { return "–"; }, function () { return "–"; }, "best10_ladder"],
     ["News filter", "No new order this many minutes either side of high-impact US news. 0 = off. Ladder and Best of 10 follow the consensus’s until set here.", "news_min", "ladder_news", "best10_news"],
     ["Stop loss", "Consensus and ladder: this many dollars from the entry (10 = 100 pips), $1 – $50. Best of 10 keeps each channel’s own stop.",
       "stop_usd", "ladder_stop", function (a) { var m = fixedOf(a).b10_max_sl; return "Channel’s own stop" + (m ? " (at most $" + m + ")" : ""); }],
@@ -3975,6 +3985,8 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
     if ("best10_day_losses" in cur) glance.push(["Channel stop", +cur.best10_day_losses ? "after " + cur.best10_day_losses + " losses" : "Off"]);
     if ("best10_one_signal" in cur) glance.push(["One signal / channel", cur.best10_one_signal ? "On" : "Off"]);
     if (cur.best10_wait_price) glance.push(["Picks wait for price", "On"]);
+    if (cur.best10_early_be) glance.push(["Far TP1 breakeven", "On"]);   // 21 Dec 2026
+    if (cur.best10_ladder) glance.push(["Laddered entry", "On"]);
     glance.push(["Best of 10", b10Now]);
     v.appendChild(kpiRow(glance));
     var JUMPS = [["set-acct", "Account"], ["set-strat", "Strategies"], ["set-b10", "Best of 10 channels"], ["set-help", "Reset & help"]];
