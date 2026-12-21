@@ -4010,8 +4010,8 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
         ctl = el("input", { type: "checkbox", role: "switch", cls: "switch", "aria-label": f[3], on: { change: function (e) { want[key] = e.target.checked; update(); } } });
         ctl.checked = !!want[key];
         if (lockWhy && !cur[key]) { ctl.disabled = true; ctl.title = "Locked: " + lockWhy; }   // can always be switched off, never on while locked
-        var lab = el("span", { text: "" });
-        var sync = function () { lab.textContent = ctl.checked ? (key === "trading" ? " On" : " Yes") : (key === "trading" ? " Paused" : " No"); };
+        var lab = el("span", { text: "" }), box = ctl;   // 21 Dec 2026: sync read ctl after it became the <label>, so a click always showed "No"
+        var sync = function () { lab.textContent = box.checked ? (key === "trading" ? " On" : " Yes") : (key === "trading" ? " Paused" : " No"); };
         ctl.addEventListener("change", sync); sync();
         ctl = el("label", { cls: "swl" }, [ctl, lab]);
       } else if (f[2] === "lots") {   // Lots, and Best of 10 lots (its own size since 22 Nov 2026)
