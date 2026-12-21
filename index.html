@@ -156,6 +156,12 @@ ol.board button:focus-visible { outline: 2px solid var(--gold); outline-offset: 
 /* a live account's mode, Best of 10 or Manual selection (21 Dec 2026) */
 .modeseg .segb { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 9px 18px; border-radius: 12px; text-align: left; min-width: 16em; }
 .modeseg .segb .sub { font-size: 12px; font-weight: 400; color: var(--muted); }
+/* 21 Dec 2026: Best of 10 and Manual selection are two on / off switches (both on = the ranking + your picks) */
+.modeseg .segb .st { font-size: 12px; font-weight: 600; color: var(--muted); }
+.modeseg .segb.on .st { color: var(--win); }
+.sesb.act.kept { border-style: dashed; }
+table.pgrid td.soff, table.pgrid th.soff { opacity: .5; }
+table.pgrid td.both { text-align: center; }
 .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; background: var(--win); flex: none; }
 .dot.off { background: var(--loss); }
 .jump { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: baseline; margin: -4px 0 6px; font-size: 14px; }
@@ -1858,6 +1864,8 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
     var cur = (src.picked || []).slice(), curX = (src.exclude || []).slice();
     // what is in force: the weekly top N (null = never chosen: on unless channels are picked), Extra (null = on)
     var curTop = src.top == null ? !cur.length : !!src.top, curXon = src.extras == null ? true : !!src.extras, curMine = cur.length > 0;
+    // a live account's picks kept while Manual selection is off (21 Dec 2026, saved as "parked": not copied)
+    var curPark = tgt && !curMine ? (tgt.parked || []).slice() : [];
     // 18 Dec 2026 (Arnold: "Replace Best of 10", "Check entire page and fix"): the Sandbox with earned places ([best10]
     // earned): no weekly top N or Extra to choose; channels added here are copied INSTEAD of the earned places while any
     // are set (best3.picks_now), Never keeps a channel out of the places, and removing every added channel goes back to them
@@ -1865,9 +1873,13 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
     if (EM) { curTop = false; curXon = false; }
     var by = src.changed_by, at = src.changed_at;
     var D = PICK50[key] && PICK50[key].fp === T.fp ? PICK50[key] : null;   // a choice not sent yet (this browser tab)
+    if (D && tgt && !EM && tgt.engine && !tgt.engine()) D = null;   // Best of 10 and Manual selection both off: the channels stay as saved (21 Dec 2026)
     var want = {}, wantX = {};
-    (D ? D.ticks : cur).forEach(function (g) { want[g] = 1; });
+    (D ? D.ticks : cur.length ? cur : curPark).forEach(function (g) { want[g] = 1; });
     (D && D.excl ? D.excl : curX).forEach(function (g) { wantX[g] = 1; delete want[g]; });
+    // 21 Dec 2026: on a live account the picks alone (no top N, Extra with no number) are Manual selection only, so the
+    // Best of 10 switch shows off: Extra is read as not ticked (the same channels are copied either way)
+    if (tgt && !EM && curMine && !curTop && curXon && !(tgt.extraK ? +tgt.extraK() : 0)) curXon = false;
     var top = curTop, xon = curXon, mine = curMine;
     if (D && D.tabs) { top = !!D.tabs.top; xon = !!D.tabs.xon; mine = !!D.tabs.mine; }
     else if (D) { mine = D.ticks.length > 0; top = D.mode === "add" || D.mode === "top" || (!D.mode && !mine); }   // a draft from the Channel finder / older page
@@ -1941,6 +1953,8 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
       ((st && st.grp) || []).forEach(function (g) { (spWho[g] = spWho[g] || []).push(a.label); }); });
     var isWA = function (g) { return spToday.indexOf(g) >= 0 && !wantX[g]; };
     var names = function () { return mine ? rows.filter(function (r) { return want[r.grp] && !wantX[r.grp]; }).map(function (r) { return r.grp; }) : []; };
+    // Manual selection off on a live account (21 Dec 2026): its picks are kept, sent as "parked" (z link flag 4)
+    var parkList = function () { return tgt && !EM && !mine ? rows.filter(function (r) { return want[r.grp] && !wantX[r.grp]; }).map(function (r) { return r.grp; }) : []; };
     var excl = function () { return rows.filter(function (r) { return wantX[r.grp]; }).map(function (r) { return r.grp; }); };
     var goneP = cur.filter(function (g) { return !(g in rowIx); }), goneX = curX.filter(function (g) { return !(g in rowIx); });
     // 14 Dec 2026 (Arnold: "could we allow editing rights? Currently, in the copied channels we cant overwrite the sessions
@@ -1952,19 +1966,19 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
     var effBits = function (g) { return g in wantS ? wantS[g] & 15 : autoBits(g); };
     var ownSes = function (g) { return g in wantS && (wantS[g] & 15) !== autoBits(g); };   // set, and not what it would be anyway
     var mask = function () {   // the /start payload (picks.encode with extras / limit_only): z<code><flags><fp>_<codes>_<mask>
-      var nm = names(), ex = excl(), bytes = [], digits = "";
+      var nm = names(), pl = parkList(), ex = excl(), bytes = [], digits = "";
       for (var i = 0; i < Math.ceil(rows.length / 8); i++) bytes.push(0);
       rows.forEach(function (r, i) {
         var g = r.grp, sk = sideOf(g) === "buy" ? 1 : sideOf(g) === "sell" ? 2 : 0;
         var code = g in wantS && (wantS[g] & 15) === 15 && autoBits(g) !== 15 ? PCODES.charAt(48 + sk) : PCODES.charAt(sk * 16 + bitsOf(g));
         if (ex.indexOf(g) >= 0) { bytes[i >> 3] |= 1 << (i & 7); digits += "0"; }
-        else if (nm.indexOf(g) >= 0) { bytes[i >> 3] |= 1 << (i & 7); digits += code; }
+        else if (nm.indexOf(g) >= 0 || pl.indexOf(g) >= 0) { bytes[i >> 3] |= 1 << (i & 7); digits += code; }   // pl: kept, not copied (flag 4)
         else if (limKey(g) !== curLim(g)) { bytes[i >> 3] |= 1 << (i & 7); digits += "-" + code; }   // a changed limit on a channel not added (the bot keeps the others as saved)
       });
       var m = btoa(String.fromCharCode.apply(null, bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
       // EM with no channels of your own: sent as "the top N" so the Sandbox goes back to the earned places (and, were
       // earned places ever switched off, to its ranking rather than to nothing)
-      return "z" + (tgt ? String(PCODE[tgt.sec]) : "0") + String((top || (EM && !nm.length) ? 1 : 0) + (xon ? 2 : 0)) + T.fp + "_" + digits + "_" + m;
+      return "z" + (tgt ? String(PCODE[tgt.sec]) : "0") + String((top || (EM && !nm.length) ? 1 : 0) + (xon ? 2 : 0) + (pl.length ? 4 : 0)) + T.fp + "_" + digits + "_" + m;
     };
     // "a" = no sessions saved (14 Dec 2026: every session set on purpose differs from not set, see autoBits)
     var limKey = function (g) { return (g in wantS ? String(wantS[g] & 15) : "a") + ":" + sideOf(g); };
@@ -1973,6 +1987,8 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
       var n = names(), c = curMine ? cur.filter(function (g) { return g in rowIx; }) : [], x = excl(), cx = curX.filter(function (g) { return g in rowIx; });
       if (top !== curTop || xon !== curXon || n.length !== c.length || x.length !== cx.length) return false;
       if (!n.every(function (g) { return c.indexOf(g) >= 0; }) || !x.every(function (g) { return cx.indexOf(g) >= 0; })) return false;
+      var pl = parkList(), cp = curPark.filter(function (g) { return g in rowIx; });   // the kept picks (21 Dec 2026)
+      if (!mine && (pl.length !== cp.length || !pl.every(function (g) { return cp.indexOf(g) >= 0; }))) return false;
       return rows.every(function (r) { return limKey(r.grp) === curLim(r.grp); });
     };
     var limText = function (g) { var b = effBits(g), d = sideOf(g), x = [];
@@ -1980,9 +1996,18 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
         SESS.filter(function (y, k) { return b >> k & 1; }).map(function (y) { return SESS_SHORT[y]; }).join(", ") || "no session"));
       if (d) x.push(d + "s only");
       return x.join("; "); };
-    var describe = function (t, xo, k, n, x) {
+    var describe = function (t, xo, k, n, x, pk) {   // pk: picks kept while Manual selection is off (21 Dec 2026)
       if (EM) return (n ? n + " channel" + (n === 1 ? "" : "s") + " of your own, instead of its earned places" : "its earned places (" + EPL.length + " now)") + (x ? ", " + x + " never copied" : "");
       if (MODES && n && manOf(t, xo, k)) return "only the " + (n === 1 ? "channel" : n + " channels") + " you picked (Manual selection)";
+      if (MODES) {   // the two strategies by name (21 Dec 2026): "Best of 10 (the top 10 + 2 extra) + Manual selection (3 channels)"
+        var rp = [], sp = [];
+        if (t) rp.push(PS ? "each session’s top " + N : "the top " + N);
+        if (xo) rp.push(k + " extra");
+        if (rp.length) sp.push("Best of 10 (" + rp.join(" + ") + ")");
+        if (n) sp.push("Manual selection (" + n + " channel" + (n === 1 ? "" : "s") + ")");
+        var tail = !n && pk ? "; Manual selection off, " + pk + " pick" + (pk === 1 ? "" : "s") + " kept" : "";
+        return (sp.join(" + ") || "nothing") + (x ? ", " + x + " never copied" : "") + tail;
+      }
       var p = [];
       if (t) p.push(PS ? "each session’s top " + N : "the top " + N);
       if (xo) p.push(k + " extra");
@@ -2048,45 +2073,56 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
     // --- 1. what Best of 10 copies: one tab per mix (the extra count shown in the labels) ---
     var TABS = [["Top " + N, true, false, false], ["Top " + N + " + Extra", true, true, false], ["Top " + N + " + Extra + My channels", true, true, true],
       ["Top " + N + " + My channels", true, false, true], ["Extra + My channels", false, true, true], ["My channels only", false, false, true]];
-    // 21 Dec 2026 (Arnold: "On the settings tab, i thnik we need an option for 'Manual selection'. Currently, we use best of
-    // 10 which is kind of confusing"): a live account first chooses its mode. Manual selection = the old "My channels only"
-    // tab (only the channels picked by hand: no weekly top N, no strong candidates), the same engine, orders, limits and
-    // record; Best of 10 = the weekly ranking with the other tabs. The Telegram link is the same as before.
+    // 21 Dec 2026 (Arnold: "aim is to allow someone to switch best of 10 on or off while they can still trade with manual
+    // selection" / "Currently, we have to untick all best of 10 which is cumbersome"): on a live account Best of 10 (the
+    // weekly ranking: the top N and / or Extra) and Manual selection (the channels picked by hand) are two switches, here
+    // and in the Strategies table (tgt.setTick); both on = the ranking plus the picks, one engine and one set of rules. The
+    // tabs choose only the ranking's mix. Manual selection off keeps its picks (sent "parked") for when it is back on.
     var MODES = !!tgt && !EM;
-    if (MODES) TABS = TABS.slice(0, 5);
+    if (MODES) TABS = [["Top " + N, true, false], ["Top " + N + " + Extra", true, true], ["Extra only", false, true]];
     var manOf = function (t, xo, k) { return !t && !(xo && k); };   // nothing from the ranking: only the channels picked
     var curMan = MODES && curMine && manOf(curTop, curXon, K());
-    var isMan = function () { return MODES && manOf(top, xon, K()); };
-    var modeBtns = MODES ? [["b10", "Best of 10", "the weekly ranking: last week’s best channels, re-ranked every Monday"],
-      ["man", "Manual selection", "only the channels you pick, whatever the ranking"]].map(function (m) {
-      return el("button", { type: "button", cls: "segb", role: "radio", on: { click: function () {
-        if (m[0] === "man" && !isMan()) { top = false; xon = false; mine = true; }
-        else if (m[0] === "b10" && isMan()) {   // back to the ranking: the choice in force if it was one, else the top N
-          if (!curMan) { top = curTop; xon = curXon; mine = curMine; } else { top = true; xon = false; mine = false; }
-        }
-        update(); } } }, [el("strong", { text: m[1] }), el("span", { cls: "sub", text: m[2] })]);
+    var isMan = function () { return MODES && mine && manOf(top, xon, K()); };   // Manual selection alone: the list without the ranking's parts
+    var rankOn = function () { return top || xon; };
+    var engOn = function () { return !tgt || !tgt.engine || tgt.engine(); };   // the engine (setting "best10") on: else both are off
+    var lastRank = curTop || curXon ? { top: curTop, xon: curXon } : { top: true, xon: curXon };
+    var setChoice = function (r, m) {   // Best of 10 on / off (the ranking's mix is remembered), Manual selection on / off
+      if (r && !rankOn()) { top = lastRank.top; xon = lastRank.xon; if (!top && !xon) top = true; }
+      else if (!r && rankOn()) { lastRank = { top: top, xon: xon }; top = false; xon = false; }
+      mine = !!m; update();
+    };
+    var modeBtns = MODES ? [["b", "Best of 10", "the weekly ranking: last week’s best channels, re-ranked every Monday"],
+      ["m", "Manual selection", "only the channels you pick, whatever the ranking"]].map(function (m) {
+      return el("button", { type: "button", cls: "segb", role: "switch", on: { click: function () {
+        var on = !(engOn() && (m[0] === "b" ? rankOn() : mine));
+        if (tgt.setTick) tgt.setTick(m[0], on); else setChoice(m[0] === "b" ? on : rankOn(), m[0] === "m" ? on : mine);
+      } } }, [el("strong", { text: m[1] }), el("span", { cls: "sub", text: m[2] }), el("span", { cls: "st", text: "Off" })]);
     }) : [];
+    if (MODES) tgt.api = { rank: rankOn, mine: function () { return mine; }, set: setChoice, reset: function () { doUndo(); } };
     var HELP = function () {
       if (EM) return "Copies its earned places: up to " + (B.earned.cap || 10) + " channels that passed the 8-week bar, each copied in full in every session (sessions and buys/sells can’t be limited on them). " +
         "“+ Add” picks channels of your own: once sent, the Sandbox copies only those instead of the earned places, until you remove them all again. “Never” keeps a channel out of the places.";
       var k = K(), p = [];
+      if (MODES && !engOn()) return "Best of 10 and Manual selection are both off on " + who + ": nothing is copied. Switch on Best of 10 (the weekly ranking), Manual selection (only the channels you add below), or both (the ranking plus your channels).";
       if (isMan()) return "Manual selection copies only the channels you add below (“+ Add”), whatever last week’s ranking: no weekly top " + N + " and no strong candidates, " +
         "so nothing changes on Monday. Sessions and buys/sells can be set for each of them in the list. The mid-week pause and the channel rules still apply to them unless " +
-        "“Safety rules on picked channels” is off under Strategies. The same lots, limits and exits as Best of 10.";
+        "“Safety rules on picked channels” is off under Strategies. Switch Best of 10 on as well to copy the weekly ranking next to them.";
       if (top && psOn()) p.push("each session’s " + N + " best channels on what they posted in that session over the last 28 days, each copied in the session(s) where it holds a place " +
         "(lit below; click its sessions to set your own instead; a muted, blacklisted, paused or Never one gives its place to that session’s next best, shown as Stand-in)");
       else if (top) p.push("this week’s " + N + " best channels, re-ranked every Monday (a muted, blacklisted, paused or Never one is replaced by the next best)");
       if (xon) p.push(k ? "the " + k + " strong candidates (“Extra”): the best " + (B.extra_weeks || 8) + "-week records outside the top " + N + " (positive, 8+ signals), worked out every week" :
         "the strong candidates (“Extra”), but this account’s number is 0: set it under Strategies, “Strong candidates (extra)”" + (tgt ? "" : " (the Sandbox: best3.ini extra_channels)"));
       if (mine) p.push("the channels you add below, kept whatever the ranking" + (top && psOn() ? ", each in every session (or the sessions you set for it)" : ""));
-      return "Copies " + (p.join("; plus ") || "nothing") + ". Sessions and buys/sells can be set for any copied channel in the list.";
+      var kept = MODES && !mine ? parkList().length : 0;   // Manual selection off: its picks kept (21 Dec 2026)
+      return "Copies " + (p.join("; plus ") || "nothing") + ". Sessions and buys/sells can be set for any copied channel in the list." +
+        (kept ? " Manual selection is off: your " + kept + " picked channel" + (kept === 1 ? " is" : "s are") + " kept, not copied, until you switch it on again." : "");
     };
-    var tabBtns = TABS.map(function (m) {
-      return el("button", { type: "button", cls: "segb", role: "radio", on: { click: function () { top = m[1]; xon = m[2]; mine = m[3]; update(); } } }, [m[0]]);
+    var tabBtns = TABS.map(function (m) {   // MODES (21 Dec 2026): the ranking's mix only; Manual selection is its own switch
+      return el("button", { type: "button", cls: "segb", role: "radio", on: { click: function () { top = m[1]; xon = m[2]; if (m.length > 3) mine = m[3]; update(); } } }, [m[0]]);
     });
     var modeHelp = el("p", { cls: "note", style: "margin:-8px 0 14px;max-width:90ch" });
     var tabRow = EM ? null : el("div", { cls: "seg", role: "radiogroup", "aria-label": "What Best of 10 copies" }, tabBtns);
-    var modeRow = MODES ? el("div", { cls: "seg modeseg", role: "radiogroup", "aria-label": "How " + who + " chooses its channels" }, modeBtns) : null;
+    var modeRow = MODES ? el("div", { cls: "seg modeseg", role: "group", "aria-label": "Strategies on " + who + ": each on or off" }, modeBtns) : null;
     // --- 2. the live summary ---
     var sumHead = el("div", { style: "font-weight:600;margin-bottom:6px" }), sumChips = el("div"), sumNever = el("div", { style: "margin-top:6px" });
     // what the account copies RIGHT NOW (27 Nov 2026 audit: "Will copy on Live 1: 16 channels" while 7 were copied: the
@@ -2155,7 +2191,13 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
         var mn = isMan();   // Manual selection (21 Dec 2026 audit): no Never there; adding a channel marked Never clears it
         if (wantX[g] && !mn) { delete wantX[g]; update(); return; }   // Allow: Never off (a top N / Extra channel is copied again)
         if (!mn && (inTop(g) || extrasNow().indexOf(g) >= 0) && !want[g]) return;   // copied already as top N / Extra
-        if (want[g] && mine && !wantX[g]) delete want[g]; else { want[g] = 1; mine = true; delete wantX[g]; }
+        if (want[g] && mine && !wantX[g]) delete want[g];
+        else {
+          want[g] = 1; delete wantX[g];
+          // 21 Dec 2026: adding a channel switches Manual selection on (in the Strategies table too, and the engine if it was off)
+          if (MODES && tgt.setTick && !(engOn() && mine)) { tgt.setTick("m", true); return; }
+          mine = true;
+        }
         update(); } } });
       var nev = el("button", { type: "button", cls: "sesb never", title: "Never copy " + g + " on " + who + ", even when it ranks in the top " + N + " or is a strong candidate (the next best takes its place).",
         on: { click: function () { if (wantX[g]) delete wantX[g]; else { wantX[g] = 1; delete want[g]; } update(); } } }, ["Never"]);
@@ -2213,7 +2255,7 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
     var undo = el("button", { type: "button", cls: "btns" }, ["Undo changes"]);
     var doSend = function () { window.open("https://t.me/" + bot + "?start=" + mask(), "_blank"); };
     var doUndo = function () {
-      want = {}; cur.forEach(function (g) { want[g] = 1; }); wantX = {}; curX.forEach(function (g) { wantX[g] = 1; });
+      want = {}; (cur.length ? cur : curPark).forEach(function (g) { want[g] = 1; }); wantX = {}; curX.forEach(function (g) { wantX[g] = 1; });
       wantS = {}; Object.keys(curSess).forEach(function (g) { wantS[g] = curSess[g]; });
       wantD = {}; Object.keys(curSide).forEach(function (g) { wantD[g] = curSide[g]; });
       top = curTop; xon = curXon; mine = curMine; update();
@@ -2226,13 +2268,16 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
       var n = names(), x = excl(), ex = extrasNow(), k = K(), link = mask(), dirty = !same() || goneP.length > 0 || goneX.length > 0;
       var noSess = rows.filter(function (r) { return !bitsOf(r.grp) && !wantX[r.grp]; }).map(function (r) { return r.grp; });
       savePick50(key, T.fp, same() ? null : want, wantS, wantD, { tabs: { top: top, xon: xon, mine: mine }, excl: x });
-      tabBtns.forEach(function (b, i) { var on = TABS[i][1] === top && TABS[i][2] === xon && TABS[i][3] === mine;
+      tabBtns.forEach(function (b, i) { var on = TABS[i][1] === top && TABS[i][2] === xon && (TABS[i].length < 4 || TABS[i][3] === mine);
         b.className = "segb" + (on ? " on" : ""); b.setAttribute("aria-checked", on ? "true" : "false");
         b.textContent = TABS[i][0].replace("Extra", "Extra (" + k + ")"); });
-      var man = isMan();   // Manual selection (21 Dec 2026): its own button, the ranking's tabs hidden
-      modeBtns.forEach(function (b, i) { var on = (i === 1) === man;
-        b.className = "segb" + (on ? " on" : ""); b.setAttribute("aria-checked", on ? "true" : "false"); });
-      if (tabRow) tabRow.style.display = man ? "none" : "";
+      var man = isMan();   // Manual selection alone: the list without the ranking's parts
+      // the two switches (21 Dec 2026): Best of 10 = the ranking on, Manual selection = the picks on (both off = the engine off)
+      modeBtns.forEach(function (b, i) { var on = engOn() && (i === 0 ? rankOn() : mine);
+        b.className = "segb" + (on ? " on" : ""); b.setAttribute("aria-checked", on ? "true" : "false");
+        b.title = (i === 0 ? "Best of 10" : "Manual selection") + (on ? " is on: click to switch it off" : " is off: click to switch it on");
+        b.lastChild.textContent = on ? "On" : "Off"; });
+      if (tabRow) tabRow.style.display = MODES && !(engOn() && rankOn()) ? "none" : "";   // the ranking's mix: only with Best of 10 on
       sumSplit.style.display = man && tgt && tgt.rules === false ? "none" : "";   // the weekly split and its reserves don't apply then
       if (help) help.classList.toggle("manhelp", man);
       modeHelp.textContent = HELP();
@@ -2257,6 +2302,9 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
       extra.forEach(function (g) { chip(g, "Extra " + g, "xtra", function () { wantX[g] = 1; update(); }); });
       own.forEach(function (g) { chip(g, "+ " + g, "add", function () { delete want[g]; update(); }); });
       waNow.forEach(function (g) { chip(g, "WA today " + g, "add", function () { wantX[g] = 1; update(); }); });
+      var keptP = parkList();   // Manual selection off, its picks kept (21 Dec 2026)
+      if (keptP.length) sumChips.appendChild(el("div", { cls: "note", style: "margin-top:4px", text: "Manual selection is off: " + keptP.length + " picked channel" + (keptP.length === 1 ? "" : "s") +
+        " kept for later, not copied (" + keptP.join(", ") + "). Switch Manual selection on to copy " + (keptP.length === 1 ? "it" : "them") + " again." }));
       if (xon && !k) sumChips.appendChild(el("span", { cls: "note", text: " Extra is ticked but this account’s number is 0 (Strategies: Strong candidates)." }));
       else if (xon && !cands.length) sumChips.appendChild(el("span", { cls: "note", text: " The Sandbox hasn’t published this week’s strong candidates yet (after its next restart): the account still copies its own " + k + "." }));
       earnNow.forEach(function (g) { chip(g, "Earned " + g, ""); });
@@ -2290,15 +2338,17 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
         var ern = earnNow.indexOf(g) >= 0;   // 18 Dec 2026: copied through its earned place
         var sti = !EM && !isX && !isTop && !isEx && !want[g] && !wa && !!effNow && effNow.indexOf(g) >= 0 && top === curTop && mine === curMine;
         var copied = !isX && (isTop || isEx || pick || wa || sti || ern);
+        var kept = MODES && !mine && !!want[g] && !wantX[g];   // picked for Manual selection while it is off (21 Dec 2026)
         var ci = cands.indexOf(g);
         b.xb.style.display = ci >= 0 ? "" : "none";
         b.xb.textContent = "Extra #" + (ci + 1);
         b.xb.className = "badge extra" + (isEx ? "" : " off");
         b.xb.title = ci >= 0 ? "Strong candidate #" + (ci + 1) + (isEx ? ": copied as Extra" : xon ? ": beyond this account’s " + k : ": Extra not ticked") : "";
         b.act.disabled = !isX && (isTop || isEx || wa || ern) && !want[g];
-        b.act.textContent = isX ? "Allow" : wa && !want[g] ? (pzd[g] ? "WA paused" : pzSes(g).length ? "WA · paused " + pzSes(g).map(function (x) { return SESS_SHORT[x]; }).join(", ") : "WA today") : isTop && !want[g] ? (psOn() && psStand(g) ? "Stand-in" : "In top " + N) : isEx && !want[g] ? "Extra" : pick ? "✓ Added" : sti ? "Stand-in" : ern ? "Earned place" : "+ Add";
-        b.act.className = "sesb act" + (copied ? " on" : "");
-        b.act.title = isX ? "Allow " + g + " again" : wa && !want[g] ? g + " is this account’s WhatsApp group today (they move on at midnight Nairobi). Use Never to leave it out on this account." :
+        b.act.textContent = isX ? "Allow" : wa && !want[g] ? (pzd[g] ? "WA paused" : pzSes(g).length ? "WA · paused " + pzSes(g).map(function (x) { return SESS_SHORT[x]; }).join(", ") : "WA today") : isTop && (!want[g] || kept) ? (psOn() && psStand(g) ? "Stand-in" : "In top " + N) : isEx && (!want[g] || kept) ? "Extra" : pick ? "✓ Added" : kept ? "Kept" : sti ? "Stand-in" : ern ? "Earned place" : "+ Add";
+        b.act.className = "sesb act" + (copied ? " on" : "") + (kept ? " kept" : "");
+        b.act.title = isX ? "Allow " + g + " again" : kept ? g + " is one of your picks, kept while Manual selection is off (not copied" + (isTop || isEx ? " as a pick; copied now through the ranking" : "") + "). Click to switch Manual selection on and copy your picks again." :
+          wa && !want[g] ? g + " is this account’s WhatsApp group today (they move on at midnight Nairobi). Use Never to leave it out on this account." :
           sti ? g + " is copied right now as a stand-in for a picked channel that is paused, muted or blacklisted; it stops when that channel is back. Click to add it as one of your channels, or use Never to leave it out." :
           isTop && !want[g] ? g + " is copied as part of this week’s top " + N + ". Use Never to leave it out." :
           isEx && !want[g] ? g + " is copied as a strong candidate. Use Never to leave it out (the next candidate takes its place)." :
@@ -2345,17 +2395,20 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
       var nothing = !EM && !top && !(xon && k) && !n.length;   // EM: no channels of your own = the earned places
       var ok = !!bot && !noSess.length && link.length <= 64 && !nothing;
       var text = !bot ? "The tracker’s bot isn’t running, so channel changes can’t be sent yet." :
-        !dirty ? "Channels: no changes. " + who.charAt(0).toUpperCase() + who.slice(1) + " copies " + describe(curTop, curXon, k, curMine ? cur.length : 0, curX.length) + "." :
+        !dirty && MODES && !engOn() ? "Channels: no changes. They stay as saved while Best of 10 and Manual selection are both off." :   // 21 Dec 2026
+        !dirty ? "Channels: no changes. " + who.charAt(0).toUpperCase() + who.slice(1) + " copies " + describe(curTop, curXon, k, curMine ? cur.length : 0, curX.length, curPark.length) + "." :
         noSess.length ? "Channels: tick at least one session for " + noSess.join(", ") + "." :
         nothing ? (man ? "Channels: Manual selection needs at least one channel: add one below (“+ Add”)." : "Channels: nothing would be copied. Choose a tab with the top " + N + " or Extra, or add channels.") :
         link.length > 64 ? "Channels: too many limits for one Telegram link: give some channels every session." :
-        "Channels, not sent yet: " + describe(top, xon, k, own.length, x.length) + (function () {   // 14 Dec 2026: say when only sessions / sides changed
+        "Channels, not sent yet: " + describe(top, xon, k, own.length, x.length, keptP.length) + (function () {   // 14 Dec 2026: say when only sessions / sides changed
           var ch = rows.filter(function (r) { return limKey(r.grp) !== curLim(r.grp); }).map(function (r) { return r.grp; });
           return ch.length ? "; sessions or buys/sells changed for " + (ch.length <= 3 ? ch.join(", ") : ch.length + " channels") : ""; })() + ".";
-      if (tgt && tgt.onDraft) tgt.onDraft({ dirty: dirty, ok: ok, text: text, send: doSend, undo: doUndo, refresh: update, man: man });
+      if (tgt && tgt.onDraft) tgt.onDraft({ dirty: dirty, ok: ok, text: text, send: doSend, undo: doUndo, refresh: update, man: man,
+        rank: engOn() && rankOn(), mine: engOn() && mine, kept: parkList().length });   // the two switches as chosen here (21 Dec 2026)
       else { msg.textContent = text; send.disabled = !dirty || !ok; undo.disabled = !dirty; ownBar.className = "savebar" + (dirty ? " dirty" : ""); }
     }
-    var now = "Now: " + describe(curTop, curXon, K(), curMine ? cur.length : 0, curX.length) + (by ? ", by " + by : "") + (at ? ", " + when(at) : "") + ".";
+    var now = "Now: " + (MODES && tgt.on === false ? "Best of 10 and Manual selection are both off" : describe(curTop, curXon, K(), curMine ? cur.length : 0, curX.length, curPark.length)) +
+      (by ? ", by " + by : "") + (at ? ", " + when(at) : "") + ".";
     var help = el("details", { cls: "note", style: "margin-top:10px" }, [el("summary", { text: "How this list works" }),
       el("p", { cls: "manp", style: "max-width:90ch", text: "Manual selection copies only the channels you add here (“+ Add”), whatever the weekly ranking, so the ranking’s labels (top 10, strong candidates, Never and its notes) are hidden. " +
         "Sessions and Side work on each picked channel: lit = copied, and a limit stays with the channel by name. The numbers (score, quality, R, win rates) help you choose; they decide nothing here. " +
@@ -2380,11 +2433,11 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
     var curName = curMan ? "Manual selection" : "Best of 10";   // the strategy's name on this account now (21 Dec 2026)
     var body = el("div", null, [
       modeRow, tabRow, modeHelp, summary,
-      tgt && !tgt.on ? el("p", { cls: "note", style: "color:var(--loss);margin:-6px 0 12px", text: curName + " is off on " + tgt.label + ": these channels trade once it is switched on under Strategies." }) : null,
+      tgt && !tgt.on && !MODES ? el("p", { cls: "note", style: "color:var(--loss);margin:-6px 0 12px", text: curName + " is off on " + tgt.label + ": these channels trade once it is switched on under Strategies." }) : null,
       goneP.length || goneX.length ? el("p", { cls: "note", text: "No longer in the list (kept until you send a new choice, then dropped): " + goneP.concat(goneX.map(function (g) { return g + " (never)"; })).join(", ") + "." }) : null,
       tools, el("div", { cls: "scroll" }, [tbl]), noRows, help, ownBar]);
     return block(tgt ? "Channels: " + tgt.label : "Best of 10 channels on the Sandbox", (EM ? "The Sandbox copies its earned places; add channels of your own here to copy those instead, or mark any you never want. " :
-      MODES ? "How " + tgt.label + " chooses its channels: Best of 10 (the weekly ranking, with the tabs) or Manual selection (only the channels you pick); sessions and buys/sells can be set for each copied channel. " :
+      MODES ? "Best of 10 (the weekly ranking) and Manual selection (only the channels you pick) switch on and off on their own; both on = the ranking plus your channels. Sessions and buys/sells can be set for each copied channel. " :
       "Choose what Best of 10 copies with the tabs, set sessions and buys/sells for any copied channel, add your own and leave out any you never want. ") + now, body);
   }
   function b3BackfillNote(bandit) {   // why "Include backfill" doesn't change this tab (the bandit page has its own wording since 23 Nov 2026)
@@ -3924,7 +3977,7 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
     ["max_open", "M", "int", "Max open trades", "Open plus waiting orders at once, every strategy together (a Best of 10 signal opens one position per TP, as many as fit). 0 = no limit (the loss limits still count open trades at their stops). 0 – 20."],
     ["consensus", "Q", "bool", "Consensus orders", "Trade the consensus: 2+ independent channels agree. Off = no consensus orders (and no ladder)."],
     ["ladder", "R", "bool", "Ladder orders", "A second, half-size order $5 better than the consensus entry (needs consensus orders on)."],
-    ["best10", "B", "bool", "Best of 10, every TP", "Copy every TP of each new signal from last week’s best channels (how many: the next row); stops trail by the TPs (the split trail: see Profit lock below). Locked until the admin unlocks it for this account."],
+    ["best10", "B", "bool", "Best of 10 and Manual selection","Copy every TP of each new signal from last week’s best channels (how many: the next row); stops trail by the TPs (the split trail: see Profit lock below). Locked until the admin unlocks it for this account."],
     ["best10_top", "H", "int", "Channels to copy", "How many of last week’s best channels Best of 10 copies (3 = the old Best of 3’s pick). A change re-ranks the week at once. 1 – 10."],
     ["best10_lots", "J", "lots", "Best of 10 lots", "Size of EACH Best of 10 position: auto (0.01 below $2,000 of balance, then 0.01 per $1,000) or a fixed size. A signal opens one position per TP, so a 10-TP signal at 0.01 lots risks about $100 at the $10 stops."],
     ["early_exit", "E", "bool", "Early exit", "Close at −$5 if price rushes against the trade within 2 minutes."],
@@ -3973,59 +4026,61 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
   function fixedOf(a) { return (a && a.fixed) || {}; }
   // the Strategies grid (21 Dec 2026 audit, Arnold: "We need the column for Best of 10. Once you select Manual, the table
   // below need to be logical too not borrow from best of 10" / "Ladder is part of consensus and shouldnt have its own
-  // column!"): two columns, Consensus (its ladder order's own settings inside it, labelled "Ladder order") and Best of 10
-  // (its mode under the heading: the weekly ranking or Manual selection). A row: g = a group heading; else k = label,
-  // tip = what it does (tipMan: on Manual selection), c = the consensus cell, l = its ladder order's cell (in the consensus
-  // column), cn = a note under the consensus cell, b = Best of 10's cell, rank = the weekly ranking's own setting (hidden
-  // on Manual selection). A cell is a setting's key (its control), a function (account) -> text, or null (none).
+  // column!"; then "aim is to allow someone to switch best of 10 on or off while they can still trade with manual
+  // selection" / "Currently, we have to untick all best of 10 which is cumbersome"): three strategy columns, Consensus
+  // (its ladder order's own settings inside it, labelled "Ladder order"), Best of 10 (the weekly ranking) and Manual
+  // selection (the channels picked by hand), each switched on or off on its own in the Trading row. Best of 10 and Manual
+  // selection run on one engine, so most of their rules are one setting for both (s: one cell across the two columns).
+  // A row: g = a group heading; else k = label, tip = what it does, c = the consensus cell, l = its ladder order's cell
+  // (in the consensus column), cn = a note under the consensus cell, b = Best of 10's cell, m = Manual selection's cell,
+  // s = the cell both share. A cell is a setting's key (its control), "@b" / "@m" (the on / off switch), a function
+  // (account) -> text, or null (none).
   var PSTRAT = [
     { g: "Trading and size" },
-    { k: "Trading", c: "consensus", l: "ladder", b: "best10",
-      tip: "Tick the strategies that trade this account. The ladder order is part of the consensus (a second, smaller order after a consensus), so it needs consensus on. Best of 10 stays locked until the admin unlocks it for the account." },
-    { k: "Lots", c: "lots", l: "ladder_lots", b: "best10_lots",
-      tip: "Size of each order, or auto. Consensus and Best of 10 auto = 0.01 below $2,000 of balance, then 0.01 per $1,000; the ladder order’s auto = the demo’s share of the consensus lots. A fixed size goes up to the account’s max. A Best of 10 signal opens one position per TP, each this size." },
+    { k: "Trading", c: "consensus", l: "ladder", b: "@b", m: "@m",
+      tip: "Switch each strategy on or off. The ladder order is part of the consensus (a second, smaller order after a consensus), so it needs consensus on. Best of 10 copies the weekly ranking; Manual selection copies the channels you pick under Channels below. Either, both (the ranking plus your channels, one set of rules) or neither. Manual selection off keeps your picks for later. Both stay locked until the admin unlocks them for the account." },
+    { k: "Lots", c: "lots", l: "ladder_lots", s: "best10_lots",
+      tip: "Size of each order, or auto. Consensus, Best of 10 and Manual selection auto = 0.01 below $2,000 of balance, then 0.01 per $1,000; the ladder order’s auto = the demo’s share of the consensus lots. A fixed size goes up to the account’s max. A Best of 10 or Manual selection signal opens one position per TP, each this size." },
     { g: "Channels" },
-    { k: "What it copies", c: function () { return "This week’s voting channels, when 2 or more agree"; }, b: function (a) { return b10ChoiceText(a); },
-      tip: "Best of 10 copies what is chosen under Channels below: the weekly ranking (the top channels, the strong candidates with Extra, channels of your own, in any mix) or Manual selection. Sessions and buys/sells can be set for each copied channel there.",
-      tipMan: "Manual selection: only the channels you picked under Channels below, whatever last week’s ranking (no top 10, no strong candidates, so nothing changes on Monday). Sessions and buys/sells can be set for each of them there. Choose Best of 10 there to copy the weekly ranking instead." },
-    { k: "Channels to copy", c: null, b: "best10_top", rank: 1,
-      tip: "The weekly ranking: how many of last week’s best channels Best of 10 copies, 1 – 10 (a change re-ranks the week at once)." },
-    { k: "Strong candidates (extra)", c: null, b: "best10_extra", rank: 1,
-      tip: "The weekly ranking: how many strong candidates the account copies when “Extra” is ticked under Channels (the best 8-week records outside this week’s top 10: positive, 8+ signals, worked out every week; a channel marked Never is skipped and the next one taken). 0 = none, 0 – 10." },
-    { k: "Safety rules on picked channels", c: function () { return "The channel rules apply to the voters"; }, b: "best10_rules",
-      tip: "Channels of your own: one that is paused (under 50% wins this week, back at 65%) or muted / blacklisted for deleting signals is not copied, and the best free channel of this week’s top 10 stands in until it is back. Off = your channels are copied whatever.",
-      tipMan: "On: a picked channel that is paused (under 50% wins this week, back at 65%) or muted / blacklisted for deleting signals sits out until it is back, and a stand-in (this account’s reserve from the weekly split, else this week’s top 10) is copied meanwhile. Off: only your picks, whatever the channel rules say." },
+    { k: "What it copies", c: function () { return "This week’s voting channels, when 2 or more agree"; }, b: function (a) { return b10RankText(a); }, m: function (a) { return b10PickText(a); },
+      tip: "Best of 10: last week’s best channels (the top channels, and the strong candidates with Extra), re-ranked every Monday. Manual selection: only the channels you picked under Channels below, whatever the ranking. Sessions and buys/sells can be set for each copied channel there." },
+    { k: "Channels to copy", c: null, b: "best10_top", m: null,
+      tip: "Best of 10: how many of last week’s best channels it copies, 1 – 10 (a change re-ranks the week at once)." },
+    { k: "Strong candidates (extra)", c: null, b: "best10_extra", m: null,
+      tip: "Best of 10: how many strong candidates it copies when “Extra” is chosen under Channels (the best 8-week records outside this week’s top 10: positive, 8+ signals, worked out every week; a channel marked Never is skipped and the next one taken). 0 = none, 0 – 10." },
+    { k: "Safety rules on picked channels", c: function () { return "The channel rules apply to the voters"; }, b: function () { return "Always on: ranked channels follow the channel rules"; }, m: "best10_rules",
+      tip: "Manual selection. On: a picked channel that is paused (under 50% wins this week, back at 65%) or muted / blacklisted for deleting signals sits out until it is back, and a stand-in (this account’s reserve from the weekly split, else this week’s top 10) is copied meanwhile. Off: your picks are copied whatever the channel rules say." },
     // 16 Dec 2026 (Arnold: "The channels posts a better price but our rules dont allow for price to retrace")
-    { k: "Picked channels wait for their price", c: null, b: "best10_wait_price",
-      tip: "Channels of your own: a signal whose price has already run more than $3 past the channel’s entry (or past TP1) is not skipped; a limit waits at the channel’s price, and it is kept if price touches TP1 first (removed after 60 min, once price is $10 (100 pips) away from it, or when the signal closes). Replay 11 Nov – 16 Dec: on 𝙓𝘼𝙐𝙐𝙎𝘿_𝙑𝙄𝙋_𝙎𝙄𝙂𝙉𝘼𝙇𝙎 +$256 → +$884 (drop $259 → $224); on every channel together it lost (+$1,180 → +$92), so it is for chosen channels only. Off = the same rules as every channel." },
+    { k: "Picked channels wait for their price", c: null, b: function () { return "Ranked channels: the usual entry rules"; }, m: "best10_wait_price",
+      tip: "Manual selection: a signal whose price has already run more than $3 past the channel’s entry (or past TP1) is not skipped; a limit waits at the channel’s price, and it is kept if price touches TP1 first (removed after 60 min, once price is $10 (100 pips) away from it, or when the signal closes). Replay 11 Nov – 16 Dec: on 𝙓𝘼𝙐𝙐𝙎𝘿_𝙑𝙄𝙋_𝙎𝙄𝙂𝙉𝘼𝙇𝙎 +$256 → +$884 (drop $259 → $224); on every channel together it lost (+$1,180 → +$92), so it is for chosen channels only. Off = the same rules as every channel." },
     { g: "Limits per channel" },
-    { k: "One signal at a time per channel", c: function () { return "One trade per consensus"; }, b: "best10_one_signal",
+    { k: "One signal at a time per channel", c: function () { return "One trade per consensus"; }, s: "best10_one_signal",
       tip: "While a channel’s last copied signal still has a position or a waiting order, its new signals are not copied, so one channel never has two signals running at once. Replay (12 weeks, 12 open, with the 2-loss stop): 2% less profit, drawdown $226 → $242." },
-    { k: "Channel off for the day after", c: null, b: "best10_day_losses",
+    { k: "Channel off for the day after", c: null, s: "best10_day_losses",
       tip: "Once this many of a channel’s signals copied today have closed at a loss, its next signals are not copied until midnight (Nairobi), so a channel on a bad streak can’t keep stacking losses. 0 = off, 0 – 10. Replay (12 weeks, 12 open): 2 losing signals cut the worst drawdown $256 → $226 and the worst day −$156 → −$135 for 3% less profit (the 1-hour rule it replaces made 9% less)." },
-    { k: "Max open per channel", c: function () { return "One trade per consensus (and its ladder order)"; }, b: "best10_max_per_channel",
+    { k: "Max open per channel", c: function () { return "One trade per consensus (and its ladder order)"; }, s: "best10_max_per_channel",
       tip: "At most this many positions and waiting orders from one channel at once (a signal with more TPs than the room left copies the nearest TPs). 0 = no limit, 0 – 20. Max open trades (Account, above) still caps the whole account." },
     { g: "Entry and exits" },
-    { k: "Stop loss", c: "stop_usd", l: "ladder_stop", b: function (a) { var m = fixedOf(a).b10_max_sl; return "Each channel’s own stop" + (m ? ", at most $" + m : ""); },
-      tip: "Consensus and its ladder order: this many dollars from the entry (10 = 100 pips), $1 – $50. Best of 10 keeps each channel’s own stop, moved in to the cap when it is wider." },
+    { k: "Stop loss", c: "stop_usd", l: "ladder_stop", s: function (a) { var m = fixedOf(a).b10_max_sl; return "Each channel’s own stop" + (m ? ", at most $" + m : ""); },
+      tip: "Consensus and its ladder order: this many dollars from the entry (10 = 100 pips), $1 – $50. Best of 10 and Manual selection keep each channel’s own stop, moved in to the cap when it is wider." },
     // 21 Dec 2026 (Arnold: "deploy to live as an option for one to choose"; replays\2026-12-21_early_be)
-    { k: "Laddered entry", c: null, b: "best10_ladder",
-      tip: "Best of 10’s own staggered entry (not the consensus’s ladder order): 50% of each new signal’s positions (the farthest TPs) at the channel’s price, 30% wait as limits $2 better and 20% (the nearest TPs) $5 better, same stop; removed if price reaches TP1 first, when the signal closes, or after 4 h. With 4 TPs: 2 at the channel’s price, TP2 $2 better, TP1 $5 better. A $5 fill often means the signal is failing, but that position then risks $5 less. Replay 11 Nov – 21 Dec, 0.01 lots per TP: 𝙓𝘼𝙐𝙐𝙎𝘿_𝙑𝙄𝙋_𝙎𝙄𝙂𝙉𝘼𝙇𝙎 +$1,019 → +$1,270 (worst drop $195 → $192); the Pepperstone trial’s 9 channels +$2,682 → +$2,621 (drop $453 → $544)." },
-    { k: "Far TP1: early breakeven", c: null, b: "best10_early_be",
+    { k: "Laddered entry", c: null, s: "best10_ladder",
+      tip: "A staggered entry for each copied signal (not the consensus’s ladder order): 50% of each new signal’s positions (the farthest TPs) at the channel’s price, 30% wait as limits $2 better and 20% (the nearest TPs) $5 better, same stop; removed if price reaches TP1 first, when the signal closes, or after 4 h. With 4 TPs: 2 at the channel’s price, TP2 $2 better, TP1 $5 better. A $5 fill often means the signal is failing, but that position then risks $5 less. Replay 11 Nov – 21 Dec, 0.01 lots per TP: 𝙓𝘼𝙐𝙐𝙎𝘿_𝙑𝙄𝙋_𝙎𝙄𝙂𝙉𝘼𝙇𝙎 +$1,019 → +$1,270 (worst drop $195 → $192); the Pepperstone trial’s 9 channels +$2,682 → +$2,621 (drop $453 → $544)." },
+    { k: "Far TP1: early breakeven", c: null, s: "best10_early_be",
       tip: "A signal whose TP1 is more than 70 pips away gets 75% of its open positions (the farthest TPs first) to breakeven once price is 50 pips in profit, before TP1; the split trail carries on at TP1. Replay 11 Nov – 21 Dec, signals with TP1 over 70 pips: those the live accounts copy −$637 → −$570, worst drop $1,007 → $842; the Pepperstone trial’s 9 channels +$712 → +$462 (it costs there). 𝙓𝘼𝙐𝙐𝙎𝘿_𝙑𝙄𝙋_𝙎𝙄𝙂𝙉𝘼𝙇𝙎 never posts TP1 that far, so it changes nothing for it." },
-    { k: "Profit lock", c: "profit_lock", l: "ladder_lock", b: function (a) { var f = fixedOf(a);   // the live copy's [best10] step_trail (shipped 23 Nov 2026), else breakeven at half
+    { k: "Profit lock", c: "profit_lock", l: "ladder_lock", s: function (a) { var f = fixedOf(a);   // the live copy's [best10] step_trail (shipped 23 Nov 2026), else breakeven at half
         return f.b10_step_trail === "split" ? "Split trail (fixed): TP1 → farther half to breakeven; TP2 → those to TP2, the rest to breakeven; then the TP before" :
           f.b10_step_trail ? "Step trail (fixed): TP1 → breakeven, then the TP before" : f.b10_be_half === false ? "None" : "Breakeven once half the TPs hit"; },
-      tip: "Consensus: once +$4, its stop moves to +$2. Its ladder order: the stop moves up once it is within $1 of its TP. Best of 10 (a fixed rule): once TP1 hits, the farther half of the positions still open move their stop to breakeven (the nearer half keep theirs); once TP2 hits, those move to TP2 and the rest to breakeven; after TP3 and later, all move to the TP before." },
-    { k: "Early exit", c: "early_exit", l: "ladder_early", b: function () { return "None"; },
-      tip: "Close the trade if price rushes against it right after the entry (consensus) or the fill (its ladder order): $5 within 2 minutes on the demo’s rules. Best of 10 has none." },
-    { k: "Opposite signal exit", c: "opposite_exit", cn: "Closes its ladder order too.", b: function () { return "None"; },
-      tip: "Close the consensus trade and its ladder order while in profit when a voting channel posts the other way. Best of 10 has none." },
+      tip: "Consensus: once +$4, its stop moves to +$2. Its ladder order: the stop moves up once it is within $1 of its TP. Best of 10 and Manual selection (a fixed rule): once TP1 hits, the farther half of the positions still open move their stop to breakeven (the nearer half keep theirs); once TP2 hits, those move to TP2 and the rest to breakeven; after TP3 and later, all move to the TP before." },
+    { k: "Early exit", c: "early_exit", l: "ladder_early", s: function () { return "None"; },
+      tip: "Close the trade if price rushes against it right after the entry (consensus) or the fill (its ladder order): $5 within 2 minutes on the demo’s rules. Best of 10 and Manual selection have none." },
+    { k: "Opposite signal exit", c: "opposite_exit", cn: "Closes its ladder order too.", s: function () { return "None"; },
+      tip: "Close the consensus trade and its ladder order while in profit when a voting channel posts the other way. Best of 10 and Manual selection have none." },
     { g: "Filters" },
-    { k: "News filter", c: "news_min", l: "ladder_news", b: "best10_news",
-      tip: "No new order this many minutes either side of high-impact US news. 0 = off. The ladder order and Best of 10 follow the consensus’s until set here." },
-    { k: "Pause after an opposite consensus", c: "cooldown_min", cn: "Its ladder order too.", b: function () { return "Not used"; },
-      tip: "No consensus or ladder order this many minutes after a consensus the other way. 0 = off. Best of 10 doesn’t use it." }];
+    { k: "News filter", c: "news_min", l: "ladder_news", s: "best10_news",
+      tip: "No new order this many minutes either side of high-impact US news. 0 = off. The ladder order, Best of 10 and Manual selection follow the consensus’s until set here." },
+    { k: "Pause after an opposite consensus", c: "cooldown_min", cn: "Its ladder order too.", s: function () { return "Not used"; },
+      tip: "No consensus or ladder order this many minutes after a consensus the other way. 0 = off. Best of 10 and Manual selection don’t use it." }];
   var PCODE = { live: "1", live2: "2", live3: "3" };
   // 21 Dec 2026 (Arnold: "On the settings tab, i thnik we need an option for 'Manual selection'"): a live account that
   // copies only the channels picked by hand (no weekly top N, no strong candidates) runs Best of 10's engine under the name
@@ -4052,6 +4107,30 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
     if (n) parts.push(n + " own");
     var t = (parts.join(" + ") || "Nothing") + (x ? " · " + x + " never" : "");
     return short ? t : t + (n ? ": " + pickedText(a.section, p.picked) : "") + (p.changed_by ? " (by " + p.changed_by + ")" : "");
+  }
+  // 21 Dec 2026 (Arnold: "allow someone to switch best of 10 on or off while they can still trade with manual selection"):
+  // the two switches as saved. rank: the weekly ranking copied (top N or Extra); man: the picks copied; kept: the picks
+  // kept while Manual selection is off. Both false = off (the setting "best10" off switches both off).
+  function b10Ticks(a) {
+    var p = ((DATA.top50 || {}).accounts || {})[(a || {}).section] || {}, v = ((a || {}).portal || {}).values || {};
+    var n = (p.picked || []).length, k = +v.best10_extra || 0, on = v.best10 !== false && "best10" in v;
+    var top = p.top == null ? !n : !!p.top, xon = p.extras == null ? true : !!p.extras;
+    if (n && !top && !k) xon = false;   // Extra with no number on the picks alone: Manual selection only
+    return { on: on, rank: on && (top || xon), man: on && n > 0, top: top, xon: xon, k: k, n: n, N: +v.best10_top || 10,
+      kept: n ? [] : (p.parked || []).slice(), picked: (p.picked || []).slice(), x: (p.exclude || []).length, by: p.changed_by };
+  }
+  function b10RankText(a, short) {   // Best of 10's column: "Top 10 + 2 extra · 3 never", or Off
+    var t = b10Ticks(a), parts = [];
+    if (!t.rank) return "Off";
+    if (t.top) parts.push("Top " + t.N);
+    if (t.xon) parts.push(t.k ? t.k + " extra" : "Extra (set to 0)");
+    return parts.join(" + ") + (t.x ? " · " + t.x + " never" : "");
+  }
+  function b10PickText(a, short) {   // Manual selection's column: "1 channel picked: ...", or Off (with its kept picks)
+    var t = b10Ticks(a), np = t.picked.length;
+    if (!t.man) return "Off" + (t.kept.length ? short ? " (" + t.kept.length + " kept)" : ": " + t.kept.length + " picked channel" + (t.kept.length === 1 ? "" : "s") + " kept for later (" + t.kept.join(", ") + ")" : "");
+    var mt = (np === 1 ? "1 channel" : np + " channels") + " picked";
+    return short ? mt : mt + ": " + pickedText(a.section, t.picked) + (t.by ? " (by " + t.by + ")" : "");
   }
   function portalShow(key, x) {   // a setting's value in words (the defaults note)
     if (x && x.text) return x.text;
@@ -4107,8 +4186,7 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
         [el("span", { cls: "dot" + (on ? "" : " off"), "aria-hidden": "true" }), x.label, el("span", { cls: "sub", text: on ? "trading" : "paused" })]);
     })));
     // 2. at a glance
-    var ap = ((DATA.top50 || {}).accounts || {})[sec] || {}, npk = (ap.picked || []).length, nx = (ap.exclude || []).length, topN = +cur.best10_top || 10;
-    var b10Now = cur.best10 === false ? "Off" : "best10" in cur ? b10ChoiceText(a, true) : "–";
+    var ap = ((DATA.top50 || {}).accounts || {})[sec] || {}, npk = (ap.picked || []).length + (ap.parked || []).length, nx = (ap.exclude || []).length, topN = +cur.best10_top || 10;
     var glance = [["Trading", cur.trading === false ? "Paused" : "On"]];
     if ("max_open" in cur) glance.push(["Max open", +cur.max_open || "No limit"]);
     if ("max_risk" in cur) glance.push(["Risk per order", cur.max_risk + "%"]);
@@ -4119,8 +4197,11 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
     if (cur.best10_wait_price) glance.push(["Picks wait for price", "On"]);
     if (cur.best10_early_be) glance.push(["Far TP1 breakeven", "On"]);   // 21 Dec 2026
     if (cur.best10_ladder) glance.push(["Laddered entry", "On"]);
-    var man = b10Man(a), bName = b10Label(a);   // 21 Dec 2026: "Manual selection" on an account that copies only its picks
-    glance.push([man ? "Best of 10 (Manual)" : "Best of 10", b10Now]);   // 21 Dec 2026 audit: the strategy, then its mode
+    var man = b10Man(a);   // 21 Dec 2026: "Manual selection" on an account that copies only its picks
+    // 21 Dec 2026 (Arnold: "allow someone to switch best of 10 on or off while they can still trade with manual
+    // selection"): each strategy with its own state
+    glance.push(["Best of 10", "best10" in cur ? b10RankText(a, true) : "–"]);
+    glance.push(["Manual selection", "best10" in cur ? b10PickText(a, true) : "–"]);
     v.appendChild(kpiRow(glance));
     var JUMPS = [["set-acct", "Account"], ["set-strat", "Strategies"], ["set-b10", "Channels"], ["set-help", "Reset & help"]];
     v.appendChild(el("nav", { cls: "jump", "aria-label": "Sections" }, [el("span", { cls: "note", text: "Jump to:" })].concat(JUMPS.map(function (j) {
@@ -4165,58 +4246,106 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
       return el("span", { "data-pk": key }, [ctl, n ? el("div", { cls: "note", style: "font-size:12px;margin-top:2px", text: n }) : null]);
     };
     var cols = function (w) { return el("colgroup", null, w.map(function (x) { return el("col", { style: "width:" + x + "%" }); })); };
+    var WIDTHS = [16, 22, 19, 19, 24];   // Setting | Consensus | Best of 10 | Manual selection | What it does (21 Dec 2026)
     // 3. Account: the whole account
     var gb = el("tbody", null, PGEN.filter(function (k) { return FBY[k]; }).map(function (k) {
-      return el("tr", null, [el("td", null, [el("strong", { text: FBY[k][3] })]), el("td", { colspan: "2" }, [control(k)]),
+      return el("tr", null, [el("td", null, [el("strong", { text: FBY[k][3] })]), el("td", { colspan: "3" }, [control(k)]),
         el("td", { cls: "wrap note", text: PGEN_TIP[k] || FBY[k][4] })]);
     }));
     var b1 = block("Account: " + a.label, "Affects the entire account, whatever strategies are in use.",
-      el("div", { cls: "scroll" }, [el("table", { cls: "psettings pgrid" }, [cols([18, 26, 26, 30]),
-        el("thead", null, [el("tr", null, [el("th", { scope: "col", text: "Setting" }), el("th", { scope: "col", colspan: "2", text: "All strategies" }),
+      el("div", { cls: "scroll" }, [el("table", { cls: "psettings pgrid" }, [cols(WIDTHS),
+        el("thead", null, [el("tr", null, [el("th", { scope: "col", text: "Setting" }), el("th", { scope: "col", colspan: "3", text: "All strategies" }),
           el("th", { scope: "col", text: "What it does" })])]), gb])]));
     b1.id = "set-acct"; v.appendChild(b1);
-    // 4. Strategies (21 Dec 2026 audit): Consensus, its ladder order's settings inside it, and Best of 10, whose column
-    // follows its mode (in force, or chosen under Channels and not sent yet): the weekly ranking's rows hide on Manual selection
-    var stratRows = [], modeHead = el("span", { cls: "hsub" });
+    // 4. Strategies (21 Dec 2026, Arnold: "allow someone to switch best of 10 on or off while they can still trade with
+    // manual selection"): Consensus (its ladder order inside it), Best of 10 and Manual selection, each switched on or off
+    // in the Trading row. The two switches are the setting "best10" (the engine: off = both off) plus the channel choice
+    // (the ranking copied or not, the picks copied or kept): a change shows in both send lines when both change.
+    var canPick = !!(DATA.top50 && (DATA.top50.rows || []).length) && "best10" in cur;
+    var saved = b10Ticks(a), lockWhy = (a.portal.locked || {}).best10, b10tgt = null, ticks = {};
+    var tickOn = function (w) {   // a switch as chosen now (the Channels block's draft), else as saved
+      if (!want.best10) return false;
+      if (pk && pk.rank != null) return w === "b" ? !!pk.rank : !!pk.mine;
+      return w === "b" ? saved.rank || !saved.man : saved.man;
+    };
+    var setTick = function (w, on) {   // from this table or from the Channels block's own two buttons
+      var api = b10tgt && b10tgt.api;
+      if (!api) return;
+      var b = tickOn("b"), m = tickOn("m");
+      if (w === "b") b = on; else m = on;
+      if ((b || m) && !want.best10 && lockWhy && !cur.best10) { syncTicks(); return; }   // locked: can be switched off, never on
+      if (!b && !m) { want.best10 = false; api.reset(); }   // both off = the engine off; the channel choice stays as saved
+      else { want.best10 = true; api.set(b, m); }
+      syncTicks();
+      if (settingsReady) update();
+    };
+    var tickCell = function (w) {
+      var box = el("input", { type: "checkbox", role: "switch", cls: "switch", "aria-label": (w === "b" ? "Best of 10" : "Manual selection") + " on " + a.label,
+        on: { change: function (e) { setTick(w, e.target.checked); } } });
+      var lab = el("span"), sub = el("div", { cls: "note", style: "font-size:12px;margin-top:2px" });
+      ticks[w] = { box: box, lab: lab, sub: sub };
+      return el("span", { "data-tick": w }, [el("label", { cls: "swl" }, [box, lab]), sub]);
+    };
+    var stratRows = [], headB = el("span", { cls: "hsub" }), headM = el("span", { cls: "hsub" });
+    var thB = el("th", { scope: "col" }, ["Best of 10", headB]), thM = el("th", { scope: "col" }, ["Manual selection", headM]);
     var cellBody = function (c) {
+      if (c === "@b" || c === "@m") return tickCell(c.charAt(1));
       return typeof c === "string" ? control(c) : typeof c === "function" ? el("span", { cls: "note", text: c(a) }) : el("span", { cls: "na", text: "—", title: "Not a setting of this strategy" });
     };
     var sb = el("tbody", null, PSTRAT.map(function (r) {
-      if (r.g) { var gr = el("tr", { cls: "pgroup" }, [el("th", { colspan: "4", scope: "colgroup", text: r.g })]); stratRows.push({ g: gr }); return gr; }
+      if (r.g) { var gr = el("tr", { cls: "pgroup" }, [el("th", { colspan: "5", scope: "colgroup", text: r.g })]); stratRows.push({ g: gr }); return gr; }
       var ctd = el("td");
       if (r.l !== undefined) {
         ctd.appendChild(el("div", { cls: "pline" }, [el("span", { cls: "plab", text: "Consensus" }), cellBody(r.c)]));
         ctd.appendChild(el("div", { cls: "pline" }, [el("span", { cls: "plab", text: "Ladder order" }), cellBody(r.l)]));
       } else ctd.appendChild(cellBody(r.c));
       if (r.cn) ctd.appendChild(el("div", { cls: "note", style: "font-size:12px;margin-top:2px", text: r.cn }));
-      var tip = el("td", { cls: "wrap note", text: r.tip });
-      var tr = el("tr", null, [el("td", null, [el("strong", { text: r.k })]), ctd, el("td", null, [cellBody(r.b)]), tip]);
-      stratRows.push({ r: r, tr: tr, tip: tip });
+      var tip = el("td", { cls: "wrap note", text: r.tip }), tdB = null, tdM = null, tdS = null;
+      if (r.b === "@b" && !canPick) {   // no channel list (or a trader too old to report the setting): the one engine switch
+        tdS = el("td", { colspan: "2" }, [control("best10"), "best10" in cur ? el("div", { cls: "note", style: "font-size:12px;margin-top:2px",
+          text: "Both together until the channel list is published (Channels, below)." }) : null]);
+      } else if (r.s !== undefined) {   // one setting for both: the same engine
+        tdS = el("td", { colspan: "2", cls: "both" }, [cellBody(r.s), el("div", { cls: "note", style: "font-size:12px;margin-top:2px", text: "Both" })]);
+      } else { tdB = el("td", null, [cellBody(r.b)]); tdM = el("td", null, [cellBody(r.m)]); }
+      var tr = el("tr", null, [el("td", null, [el("strong", { text: r.k })]), ctd].concat(tdS ? [tdS] : [tdB, tdM]).concat([tip]));
+      stratRows.push({ r: r, tr: tr, tdB: r.b === "@b" ? null : tdB, tdM: r.m === "@m" ? null : tdM, tdS: tdS });
       return tr;
     }));
-    var syncMode = function () {
-      var m = pk && pk.man != null ? pk.man : man, grp = null, any = false;
-      modeHead.textContent = (m ? "Manual selection: only your picks" : "Weekly ranking") + (pk && pk.man != null && pk.man !== man ? " (chosen under Channels, not sent yet)" : "");
-      stratRows.concat([{ g: true }]).forEach(function (x) {
-        if (x.g) { if (grp) grp.style.display = any ? "" : "none"; grp = x.g === true ? null : x.g; any = false; return; }
-        var hide = !!(m && x.r.rank);
-        x.tr.style.display = hide ? "none" : "";
-        x.tip.textContent = m && x.r.tipMan ? x.r.tipMan : x.r.tip;
-        if (!hide) any = true;
+    var syncTicks = function () {
+      var onB = canPick ? tickOn("b") : !!want.best10, onM = canPick ? tickOn("m") : !!want.best10, kept = pk && pk.kept || (onM ? 0 : saved.kept.length);
+      [["b", onB, saved.rank], ["m", onM, saved.man]].forEach(function (x) {
+        var t = ticks[x[0]], on = x[1], was = x[2];
+        if (!t) return;
+        t.box.checked = on; t.lab.textContent = on ? " Yes" : " No";
+        t.box.disabled = !on && !!lockWhy && !cur.best10;
+        t.box.title = t.box.disabled ? "Locked: " + lockWhy : "";
+        t.sub.textContent = (t.box.disabled ? "🔒 " + lockWhy.charAt(0).toUpperCase() + lockWhy.slice(1) + ". " : "") + (on !== was ? "Changed, not sent yet. " : "") +
+          (x[0] === "b" ? (on ? "Its mix: under Channels." : "") : on ? "Your picks: under Channels." : kept ? kept + " pick" + (kept === 1 ? "" : "s") + " kept for later." : "");
+        var td = t.box.closest("td");
+        if (td) td.classList.toggle("chg", on !== was);
+      });
+      headB.textContent = onB ? "the weekly ranking" : "off";
+      headM.textContent = onM ? "the channels you pick" : "off";
+      thB.classList.toggle("soff", !onB); thM.classList.toggle("soff", !onM);
+      stratRows.forEach(function (x) {
+        if (x.g) return;
+        if (x.tdB) x.tdB.classList.toggle("soff", !onB);
+        if (x.tdM) x.tdM.classList.toggle("soff", !onM);
+        if (x.tdS && x.r.s !== undefined) x.tdS.classList.toggle("soff", !onB && !onM);
       });
     };
     var b2 = block("Strategies: " + a.label, "What trades the account and each strategy’s own rules. " +
       (a.portal.changed_by ? "Last changed by " + a.portal.changed_by + (a.portal.changed_at ? ", " + when(a.portal.changed_at) : "") + "." : "Not changed here yet: everything comes from config.ini.") +
       (a.updated ? " Reported " + when(a.updated) + "." : ""),
-      el("div", { cls: "scroll" }, [el("table", { cls: "psettings pgrid" }, [cols([18, 26, 26, 30]), el("thead", null, [el("tr", null, [
+      el("div", { cls: "scroll" }, [el("table", { cls: "psettings pgrid" }, [cols(WIDTHS), el("thead", null, [el("tr", null, [
         el("th", { scope: "col", text: "Setting" }), el("th", { scope: "col" }, ["Consensus", el("span", { cls: "hsub", text: "with its ladder order" })]),
-        el("th", { scope: "col" }, ["Best of 10", modeHead]), el("th", { scope: "col", text: "What it does" })])]), sb])]));
+        thB, thM, el("th", { scope: "col", text: "What it does" })])]), sb])]));
     b2.id = "set-strat"; v.appendChild(b2);
-    syncMode();
-    // 5. Best of 10 channels: what it copies, your own channels, the ones never copied
+    // 5. Channels: what Best of 10 and Manual selection copy, your own channels, the ones never copied
     var pk = { dirty: false, ok: false, text: "", send: null, undo: null }, settingsReady = false, pickBlock = null, lastK = null;
+    syncTicks();
     if (DATA.top50 && (DATA.top50.rows || []).length) {
-      pickBlock = b10Picker(DATA.top50, chanStatus, { sec: sec, label: a.label, picked: ap.picked || [], sessions: ap.sessions || {}, sides: ap.sides || {},
+      b10tgt = { sec: sec, label: a.label, picked: ap.picked || [], parked: ap.parked || [], sessions: ap.sessions || {}, sides: ap.sides || {},
         top: ap.top == null ? null : !!ap.top, extras: ap.extras == null ? null : !!ap.extras, exclude: ap.exclude || [], split: ap.split || null, reserve: ap.reserve || [],
         extraK: function () { return "best10_extra" in want ? +want.best10_extra : 0; }, changed_by: ap.changed_by, changed_at: ap.changed_at, on: cur.best10 !== false, topN: topN,
         ranking: (a.best10 && !a.best10.off && a.best10.ranking) || [],   // the account's own weekly top N (26 Nov 2026)
@@ -4225,7 +4354,10 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
         perSession: a.best10 && !a.best10.off ? (a.best10.per_session || null) : null,   // its per-session lists (9 Dec 2026; used with the top 10 on, picks or not)
         sesRules: !!(a.best10 && !a.best10.off && a.best10.session_rules),   // the pause and the channel rules judged per session (14 Dec 2026)
         pause_log: a.best10 && !a.best10.off ? a.best10.pause_log : null, week: a.best10 && a.best10.week,
-        onDraft: function (st) { pk = st; syncMode(); if (settingsReady) update(); }, rules: cur.best10_rules !== false });
+        // the two switches (21 Dec 2026): the engine on (the setting "best10"), and setTick for the block's own buttons
+        engine: function () { return "best10" in cur ? !!want.best10 : true; }, setTick: canPick ? setTick : null,
+        onDraft: function (st) { pk = st; syncTicks(); if (settingsReady) update(); }, rules: cur.best10_rules !== false };
+      pickBlock = b10Picker(DATA.top50, chanStatus, b10tgt);
       lastK = +want.best10_extra;
       pickBlock.id = "set-b10"; v.appendChild(pickBlock);
     }
@@ -4240,12 +4372,12 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
     var resettable = (a.portal.set_here || []).filter(function (k) { return k !== "trading"; });
     var rbtn = el("button", { type: "button", cls: "btns" }, ["Reset to defaults"]);
     rbtn.disabled = (!resettable.length && !npk && !nx) || !bot;
-    rbtn.title = resettable.length || npk || nx ? "Back to config.ini for: " + resettable.map(function (k) { return FBY[k] ? FBY[k][3] : k; }).concat(npk || nx ? [man ? "the channels picked for Manual selection" : "Best of 10 channels chosen here"] : []).join(", ")
+    rbtn.title = resettable.length || npk || nx ? "Back to config.ini for: " + resettable.map(function (k) { return FBY[k] ? FBY[k][3] : k; }).concat(npk || nx ? ["the channels chosen here (Manual selection’s picks, kept ones too, and Never)"] : []).join(", ")
       : "Nothing is set here: the account already uses the default settings.";
     rbtn.addEventListener("click", function () { window.open("https://t.me/" + bot + "?start=s" + PCODE[sec] + "_X", "_blank"); });
     var b3 = block("Reset & help", "", el("div", { cls: "panel" }, [rbtn,
       el("p", { cls: "note", style: "margin:8px 0" }, [resettable.length || npk || nx
-        ? "Every setting changed here for " + a.label + " goes back to config.ini (" + resettable.length + " now)" + (npk || nx ? (man ? " and Manual selection ends: the account goes back to Best of 10’s top " : " and Best of 10 goes back to the top ") + topN + " (your channels and exclusions cleared)" : "") + ". Trading on/pause stays as it is. Confirm in Telegram."
+        ? "Every setting changed here for " + a.label + " goes back to config.ini (" + resettable.length + " now)" + (npk || nx ? " and the channels go back to Best of 10’s top " + topN + " (Manual selection off, its picks and the exclusions cleared)" : "") + ". Trading on/pause stays as it is. Confirm in Telegram."
         : "Nothing to reset: " + a.label + " already uses the default settings."]),
       el("p", { cls: "note", text: "First time? Send /start to " + (bot ? "@" + bot : "the tracker’s bot") + " in Telegram; the admin links you to your account. In Telegram you can also use /settings, /pause, /resume and /reset." })]));
     b3.id = "set-help"; v.appendChild(b3);
@@ -4285,7 +4417,7 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
       sBtn.disabled = !ch.length || bad.length > 0 || !bot;
       sMsg.textContent = bad.length ? "Settings: " + bad.join(" ") : !ch.length ? "Settings: no changes." :
         !bot ? "Settings: the tracker’s bot isn’t running, so changes can’t be sent yet." :
-        "Settings, not sent yet (" + ch.length + "): " + ch.map(function (k) { return FBY[k][3]; }).join(", ") + ".";
+        "Settings, not sent yet (" + ch.length + "): " + ch.map(function (k) { return FBY[k][3] + (k === "best10" ? (want.best10 ? " on" : " both off") : ""); }).join(", ") + ".";
       sMsg.className = "what" + (bad.length ? " bad" : ch.length ? " dirty" : "");
       if (pickBlock) {
         pMsg.textContent = pk.text; pMsg.className = "what" + (pk.dirty ? (pk.ok ? " dirty" : " bad") : "");
@@ -4362,7 +4494,7 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
 <script>
 (function () {
   "use strict";
-  var SRC = "https://raw.githubusercontent.com/MagotoA/XAUUSD-tracker/data/data.json", EVERY_MIN = 3, VER = "fa1b1b7b0a1e", KEY = "gst-password";
+  var SRC = "https://raw.githubusercontent.com/MagotoA/XAUUSD-tracker/data/data.json", EVERY_MIN = 3, VER = "921c485a3b2e", KEY = "gst-password";
   var form = document.getElementById("unlock"), pw = document.getElementById("pw"),
       remember = document.getElementById("remember"), err = document.getElementById("unlock-error"),
       lockBtn = document.getElementById("lock"), loading = document.getElementById("loading");
