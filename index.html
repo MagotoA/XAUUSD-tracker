@@ -368,7 +368,8 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
              fs: p.get("fs") || "", fr: p.get("fr") || "", fg: p.get("fg") || "",
              fss: p.get("fss") || "", aa: p.get("aa") || "", ast: p.get("ast") || "",   // session filter; Channel scorecard: top 50 or all (23 Nov 2026)
              fb: p.get("fb") || "",   // fb: only the signals a Best of 10 copied (26 Nov 2026)
-             fl: p.get("fl") || "", fsty: p.get("fsty") || "", fac: p.get("fac") || "", fn: p.get("fn") || "" };   // the Channel finder's lookback, style, account, set size
+             fl: p.get("fl") || "", fsty: p.get("fsty") || "", fac: p.get("fac") || "", fn: p.get("fn") || "",   // the Channel finder's lookback, style, account, set size
+             fbar: p.get("fbar") || "" };   // the Channel finder's recommendation: the 8-week bar ("") or its own checks ("own"), 27 Dec 2026
     // links from before 18 Nov 2026: the History tab had its own channel, side and date filters
     if (!st.fc.length && p.get("hc")) st.fc = [p.get("hc")];
     if (!st.fs && p.get("hs")) st.fs = p.get("hs");
@@ -396,7 +397,7 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
     if (state.fp) p.set("fp", state.fp);
     if (state.fp === "custom") { if (state.ff) p.set("ff", state.ff); if (state.ft) p.set("ft", state.ft); }
     state.fc.forEach(function (g) { p.append("fc", g); });
-    ["fs", "fr", "fg", "fss", "aa", "ast", "fb", "fl", "fsty", "fac", "fn"].forEach(function (k) { if (state[k]) p.set(k, state[k]); });
+    ["fs", "fr", "fg", "fss", "aa", "ast", "fb", "fl", "fsty", "fac", "fn", "fbar"].forEach(function (k) { if (state[k]) p.set(k, state[k]); });
     if (state.om) p.set("om", String(state.om));
     if (state.la) p.set("la", String(state.la));
     if (state.sv) p.set("sv", state.sv);
@@ -595,6 +596,9 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
   function b10Sources() {   // [[key, label, trades]] for every Best of 10 with trades on the page
     var out = [];
     if (DATA.best10 && (DATA.best10.trades || []).length) out.push(["sb", "Best of 10, Sandbox" + (DATA.best10.earned ? " (earned places since 18 Dec)" : " (stand-ins included)"), DATA.best10.trades]);
+    // 27 Dec 2026 audit (Arnold: "Fix them"): the trial on another broker's demo (Trial_Pepperstone, DATA.trial10) too
+    var T10 = DATA.trial10;
+    if (T10 && (T10.trades || []).length) out.push(["trial", "Best of 10, trial" + (T10.server ? " (" + T10.server + ")" : ""), T10.trades]);
     liveAccounts().forEach(function (a) {
       var b = a.best10;
       if (b && (b.trades || []).length && a.section) out.push([a.section, "Best of 10, " + (a.label || a.section), b.trades]);
@@ -2854,15 +2858,16 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
     return out.filter(function (r) { return !isNaN(r.t); }).sort(function (a, b) { return a.t - b.t; });
   }
   function moneyStats(rows) {
-    var cum = 0, peak = 0, dd = 0, run = 0, streak = 0, days = {}, now = Date.now(), d0 = nbMidnight(now), w0 = weekStartMs(now);
+    var cum = 0, peak = 0, dd = 0, ddPeak = 0, run = 0, streak = 0, days = {}, now = Date.now(), d0 = nbMidnight(now), w0 = weekStartMs(now);
     rows.forEach(function (r) {
-      cum += r.p; peak = Math.max(peak, cum); dd = Math.max(dd, peak - cum);
+      cum += r.p; peak = Math.max(peak, cum);
+      if (peak - cum > dd) { dd = peak - cum; ddPeak = peak; }   // ddPeak: the running total at the high the deepest fall started from
       if (r.p < 0) { run++; streak = Math.max(streak, run); } else if (r.p > 0) run = 0;
       var k = nbYmd(r.t); days[k] = (days[k] || 0) + r.p;
     });
     var dv = Object.keys(days).map(function (k) { return days[k]; });
     return { n: rows.length, wins: rows.filter(function (r) { return r.p > 0; }).length, decided: rows.filter(function (r) { return r.p !== 0; }).length, net: sum(rows.map(function (r) { return r.p; })),
-      dd: dd, streak: streak, days: days, best: dv.length ? Math.max.apply(null, dv) : null, worst: dv.length ? Math.min.apply(null, dv) : null,
+      dd: dd, ddPeak: ddPeak, streak: streak, days: days, best: dv.length ? Math.max.apply(null, dv) : null, worst: dv.length ? Math.min.apply(null, dv) : null,
       today: sum(rows.filter(function (r) { return r.t >= d0; }).map(function (r) { return r.p; })),
       week: sum(rows.filter(function (r) { return r.t >= w0; }).map(function (r) { return r.p; })),
       pts: rows.map(function (r, i, a) { return [r.t, sum(a.slice(0, i + 1).map(function (x) { return x.p; }))]; }) };
@@ -2872,12 +2877,18 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
     if (!accts.length) { v.appendChild(empty("No live account reports yet.")); return; }
     var data = accts.map(function (a) { var rows = acctClosed(a); return { a: a, rows: rows, m: moneyStats(rows) }; });
     v.appendChild(el("p", { cls: "note", style: "margin:0 0 12px;max-width:85ch", text: "The live accounts’ real results (the broker’s profit after costs), every strategy together: consensus, ladder and Best of 10. Closed trades only; open positions show in MT5. The filters above (period, side, result, channels) apply." }));
-    v.appendChild(block("Accounts at a glance", "Win rate = won ÷ (won + lost): breakeven closes count as neither (here and on the Live account and Sandbox tabs). Drawdown = the biggest fall from a peak in the running total of closed trades; losing streak = losses in a row.",
+    // 27 Dec 2026 audit (Arnold: "Fix them"): the drawdown's % was of today's balance (Live 3: "179% of balance" after the
+    // fall had shrunk it); now of the balance at the high the fall started from, worked back from today's balance
+    // (today's balance less what closed after that high). Shown with no filter on only (a filtered list leaves trades
+    // out); deposits and withdrawals aren't known, so one after the high skews it.
+    var unf = !fx().any;
+    v.appendChild(block("Accounts at a glance", "Win rate = won ÷ (won + lost): breakeven closes count as neither (here and on the Live account and Sandbox tabs). Drawdown = the biggest fall from a peak in the running total of closed trades" +
+      (unf ? ", and its share of the balance at that peak (today’s balance less what closed since; a deposit or withdrawal since then skews it)" : "") + "; losing streak = losses in a row.",
       table(["Account", "Balance", "Closed", "Win rate", "Net", "This week", "Today", "Best day", "Worst day", "Max drawdown", "Losing streak"], data.map(function (d) {
-        var m = d.m, bal = d.a.balance;
-        return [d.a.label || d.a.section, bal == null ? "–" : "$" + bal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }), m.n,
+        var m = d.m, bal = d.a.balance, atPeak = bal != null ? bal - (m.net - m.ddPeak) : null;
+        return [acctName(d.a), bal == null ? "–" : "$" + bal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }), m.n,
           pct(m.wins, m.decided), ucell(m.net), ucell(m.week), ucell(m.today), ucell(m.best), ucell(m.worst),
-          m.dd ? usd(-m.dd) + (bal ? " (" + Math.round(m.dd / bal * 100) + "% of balance)" : "") : "–", m.streak];
+          m.dd ? usd(-m.dd) + (unf && atPeak > m.dd ? " (" + Math.round(m.dd / atPeak * 100) + "% of the balance then)" : "") : "–", m.streak];
       }), { num: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], cls: "compact" })));
     var colors = ["var(--gold)", "#2F6FB0", "#8A4FB0", "var(--win)"];
     var series = data.filter(function (d) { return d.m.pts.length; }).map(function (d, i) { return { name: d.a.label || d.a.section, pts: d.m.pts, color: colors[i % colors.length], strong: true }; });
@@ -3082,7 +3093,17 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
   // dipped less than $10, any $10 dip came after TP k. So a $10 dip only means "-$10" when it could have come before the
   // first TP (27 Nov 2026 audit: the old model booked 50 positions that reached their own TP this week at -$10, -$1,248);
   // after TP k it hits the trailed stop instead (breakeven or a TP), or the capped stop where the trail left it alone.
-  function legsAsB10(ls, trail) {
+  // 27 Dec 2026 (Arnold: "Fix them", after the Analytics audit): `lock` adds the far-TP1 lock (Sandbox sandbox_b10
+  // early_breakeven, on the Sandbox, the trial and a live account with "Far TP1" on): a signal whose TP1 is over $7
+  // (70 pips) from the fill gets every position's stop to the fill + $2 (20 pips) once price is $5 (50 pips) in profit,
+  // before any TP; the split trail carries on from there and never moves a stop back. Price got there when a TP was hit
+  // before the position closed (TP1 is farther still) or when the position's own best price (mfe) says so. A position
+  // that also dipped $10 counts the lock only when a TP came before the dip (which of the two came first is not known
+  // otherwise, so the $10 stop is taken to come first: the lock is, if anything, under-counted).
+  var LOCK = { over: 7, at: 5, to: 2 };
+  var B10_NOT_MODELLED = "Not modelled: the laddered entry (Live 3: part of the positions placed $2 and $5 better), waiting for the channel’s price " +
+    "(a limit at its entry, removed after 60 min or once price is $10 away), positions skipped while an account is full, at its limit per channel or at a loss limit, and the entry checks";
+  function legsAsB10(ls, trail, lock) {
     var by = {};
     ls.forEach(function (l) { var k = l.trade_id || l.id; (by[k] = by[k] || []).push(l); });
     Object.keys(by).forEach(function (id) {
@@ -3099,22 +3120,26 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
         if (k === 2) return isFar && g[1] && g[1].tp != null ? g[1].tp : l.fill_price;
         return g[k - 2] && g[k - 2].tp != null ? g[k - 2].tp : l.fill_price;
       };
+      var tp1 = g[0] && g[0].tp != null ? g[0].tp : null;
       g.forEach(function (l) {
         var u = l.pnl_usd || 0, risk = l.fill_price != null && l.sl_initial != null ? Math.abs(l.fill_price - l.sl_initial) : 0, lvl;
+        var dir = l.side === "buy" ? 1 : -1, cost = l.cost_usd || 0, te = tOf(l, "exit_at");
+        var lk = !!(lock && trail && tp1 != null && l.fill_price != null && l.exit_reason !== "tp" && (tp1 - l.fill_price) * dir > LOCK.over + 0.001 &&
+                    ((hits.length && te != null && te >= hits[0]) || (l.mfe_pips || 0) >= LOCK.at * 10)), floor = LOCK.to - cost;
         l._u = u; l._r = l.r_multiple;
         if (risk > 10 && (l.mae_pips || 0) >= 100) {   // dipped past the $10 stop at some point
           lvl = trail && safe ? level(l, safe) : null;
-          l._u = lvl == null ? -(10 + (l.cost_usd || 0)) : (lvl - l.fill_price) * (l.side === "buy" ? 1 : -1) - (l.cost_usd || 0);
+          l._u = lvl == null ? -(10 + cost) : (lvl - l.fill_price) * dir - cost;
+          if (lk && safe && l._u < floor) l._u = floor;   // a TP before the dip: the lock was in by then
           l._r = l._u / risk;
           return;
         }
-        if (!trail || l.exit_reason === "tp" || l.fill_price == null || !hits.length || !risk) return;
-        var te = tOf(l, "exit_at"), k = hits.filter(function (h) { return h <= te; }).length;
-        if (!k) return;
-        lvl = level(l, k);
-        if (lvl == null) return;
-        var nu = (lvl - l.fill_price) * (l.side === "buy" ? 1 : -1) - (l.cost_usd || 0);
-        if (nu > u) { l._u = nu; l._r = nu / risk; }
+        if (trail && l.exit_reason !== "tp" && l.fill_price != null && hits.length && risk) {
+          var k = hits.filter(function (h) { return h <= te; }).length;
+          lvl = k ? level(l, k) : null;
+          if (lvl != null) { var nu = (lvl - l.fill_price) * dir - cost; if (nu > u) { l._u = nu; l._r = nu / risk; } }
+        }
+        if (lk && l._u < floor) { l._u = floor; if (risk) l._r = floor / risk; }
       });
     });
     return ls;
@@ -3145,20 +3170,20 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
   }
   function anScorecard(v) {
     // positions per signal: every TP, or what an account's max open trades lets one signal have (TP1..TPn); stops
-    var all = state.aa === "all", capN = capOf(), trail = state.ast !== "plain";
+    var all = state.aa === "all", capN = capOf(null), SO = stopsOf(null), trail = SO.trail;
     var segs = function (label, cur, opts, key) {
       return el("div", { cls: "seg", role: "group", "aria-label": label, style: "margin-bottom:6px" }, [el("span", { cls: "note", style: "align-self:center;margin-right:4px", text: label + ":" })].concat(opts.map(function (o) {
         var on = o[0] === cur;
         return el("button", { type: "button", cls: "segb" + (on ? " on" : ""), "aria-pressed": on ? "true" : "false", on: { click: function () { var c = {}; c[key] = o[0]; go(c, true); } } }, [o[1]]);
       })));
     };
-    v.appendChild(segs("Positions per signal", capSeg(capN), CAP_OPTS, "atp"));
-    v.appendChild(segs("Stops", trail ? "" : "plain", [["", "Split trail (Best of 10 now)"], ["plain", "Held to TP or stop (the tracker’s scoring)"]], "ast"));
+    v.appendChild(segs("Positions per signal", capCur(), capOpts(null), "atp"));
+    v.appendChild(segs("Stops", stopsCur() === "lock" ? "" : stopsCur(), stopOpts(null), "ast"));
     v.appendChild(segs("Channels", all ? "all" : "", [["", "This week’s top 50"], ["all", "Every channel"]], "aa"));
     var LS = legsAsB10(LEGS.filter(function (t) {
       return (state.bf || t.source !== "backfill") && t.status === "closed" && t.r_multiple != null && (!capN || (t.leg || 1) <= capN) &&
         t.grp !== "Consensus" && t.grp !== "Consensus ladder" && t.grp !== "Own signals" && inPeriod(tOf(t, "posted_at")) && sideOK(t.side) && sessOK(t) && b10OK(t);
-    }), trail);
+    }), trail, SO.lock);
     var per = {};
     LS.forEach(function (l) { (per[l.grp] = per[l.grp] || []).push(l); });
     var top = DATA.top50 && (DATA.top50.rows || []).length ? DATA.top50.rows.map(function (r) { return r.grp; }) : null;
@@ -3172,7 +3197,7 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
       var sel = LS.filter(function (l) { return state.fc.indexOf(l.grp) >= 0; }), T = scoreStats(sel);
       var wks = {}; sel.forEach(function (l) { var w = weekStartMs(tOf(l, "posted_at")); wks[w] = (wks[w] || 0) + l._u; });
       var wl = Object.keys(wks).map(Number).sort(function (a, b) { return a - b; });
-      v.appendChild(block("Together: " + state.fc.join(" + "), "The channels picked in the filter bar, every closed position of theirs pooled (" + scope + "), in dollars at 0.01 lots per position, stops capped at $10" + (trail ? ", with the split trail" : "") + (capN ? ", " + (capN === 1 ? "TP1 only" : "up to TP" + capN + " per signal") : "") + ". Not modelled: positions skipped while the account is at its max open trades, the entry checks, a different session or side per channel (the Session / side filters apply to all of them).",
+      v.appendChild(block("Together: " + state.fc.join(" + "), "The channels picked in the filter bar, every closed position of theirs pooled (" + scope + "), in dollars at 0.01 lots per position, stops capped at $10, " + stopsText(SO) + (capN ? ", " + (capN === 1 ? "TP1 only" : "up to TP" + capN + " per signal") : "") + ". " + B10_NOT_MODELLED + ", and a different session or side per channel (the Session / side filters apply to all of them).",
         el("div", null, [kpiRow([["Signals", T.sig], ["Net", usd(T.usd, 0) + " (" + signed(T.r, 1) + "R)"], ["Worst drop", T.dd >= 0.5 ? usd(-T.dd, 0) : "$0"], ["Worst day", usd(T.worst, 0)],
           ["Weeks up", T.up + " of " + T.weeks], ["Most open at once", T.most + " positions"]]),
           wl.length ? el("p", { cls: "note", text: "Week by week: " + wl.map(function (w) { return dateOnly(new Date(w + 4 * 3600e3).toISOString()) + " " + usd(wks[w], 0); }).join(" · ") }) : null])));
@@ -3201,14 +3226,16 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
     });
     var pick = el("p", { cls: "note", style: "margin:0 0 10px" }, ["Click a channel to add it to (or take it out of) the channel filter above; pick 2 or more to see them together at the top."]);
     var hidLine = hiddenNote(hid, function (g) { return st[g]; });
-    v.appendChild(block("Channel scorecard", "One row per channel (" + minN + "+ closed signal" + (minN === 1 ? "" : "s") + "), " + scope + ". " + (capN === 1 ? "TP1 positions only. " : capN === 5 ? "Up to TP5 of each signal (Best of 10 holds at most 5 positions per channel). " : capN ? "Up to TP" + capN + " of each signal (what an account with " + capN + " free slots copies). " : "Every TP position the signal listed (more than Best of 10 holds: at most 5 per channel). ") +
-      (trail ? "Results as Best of 10 copies them now: stops capped at $10 and the split trail (after TP1 the farther half of the open positions to breakeven, after TP2 those to TP2 and the rest to breakeven, then the TP before; worked out from the positions’ own exits, a little generous). "
+    v.appendChild(block("Channel scorecard", "One row per channel (" + minN + "+ closed signal" + (minN === 1 ? "" : "s") + "), " + scope + ". " + (capN === 1 ? "TP1 positions only. " : capN ? "Up to TP" + capN + " of each signal (an account with a limit of " + capN + " positions per channel). " : "Every TP position the signal listed (no limit per channel). ") +
+      acctRulesLine() +
+      (trail ? "Results with stops capped at $10 and the split trail (after TP1 the farther half of the open positions to breakeven, after TP2 those to TP2 and the rest to breakeven, then the TP before; worked out from the positions’ own exits, a little generous)" +
+          (SO.lock ? ", plus the far-TP1 lock (TP1 over 70 pips: every stop to +20 pips once price is +50 pips, before TP1; counted only where the position’s own prices show it). " : ". ")
         : "Results held to TP or stop: the tracker’s scoring, stops capped at $10 for the $ columns. ") +
-      "R = against the channel’s own stop, after costs. $ = at 0.01 lots per position. Not modelled: positions skipped while an account is full, the entry checks. " +
+      "R = against the channel’s own stop, after costs. $ = at 0.01 lots per position. " + B10_NOT_MODELLED + ". " +
       "Win % of positions; Avg R per signal; PF = profit factor (won R ÷ lost R); Worst drop = the deepest fall from a high, in $; Worst day in $ (Nairobi days, by exit); Weeks up = winning weeks of the weeks it had signals; Most open = most positions open at once. " +
       "Sessions (London time, by when the channel posted; Nairobi Asia 01–10, London 10–15, London + NY 15–20, New York 20–01) and Buys / Sells: net R (signals); hover for the win rate. " +
       "Live % = signals logged live (the rest backfilled after the fact" + (state.bf ? "" : ": tick Include backfill to count them") + "). Badges: the channel rules’ status. Click a column to sort.",
-      el("div", null, [pick, hidLine, b10Check(capN, trail), body.length ? table(["Channel", "Signals", "Win %", "Net R", "Avg R", "PF", "Net $", "Worst drop", "Worst day", "Weeks up", "Most open",
+      el("div", null, [pick, hidLine, b10Check(capN, SO), body.length ? table(["Channel", "Signals", "Win %", "Net R", "Avg R", "PF", "Net $", "Worst drop", "Worst day", "Weeks up", "Most open",
         "Asia", "London", "Lon + NY", "New York", "Buys", "Sells", "Live %"], body, { keys: keys, num: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17], wrap: [0], cls: "compact",
         onRow: function (i) { var g = names[i], fc = state.fc.slice(), k = fc.indexOf(g); if (k >= 0) fc.splice(k, 1); else fc.push(g); go({ fc: fc }, true); } })
         : empty("No channel with " + minN + "+ closed signal" + (minN === 1 ? "" : "s") + " here. Widen the period or the filters, or tick Include backfill.")])));
@@ -3217,18 +3244,53 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
   // among them, without a word): 1 for a day, 2 up to a week, 3 for longer periods or everything
   // positions per signal in the Best of 10 model (27 Nov 2026 audit): default up to 5, Best of 10's limit per channel
   // ("Every TP" counted 13 positions on a signal the Sandbox held 5 of); "all" = every TP the signal listed
-  var CAP_OPTS = [["", "Up to 5 (Best of 10 now)"], ["all", "Every TP"], ["6", "Up to 6"], ["4", "Up to 4"], ["3", "Up to 3"], ["tp1", "TP1 only"]];
-  function capOf() { var a = state.atp; return a === "tp1" ? 1 : a === "all" ? 0 : ({ "3": 3, "4": 4, "6": 6 })[a] || 5; }
-  function capSeg(n) { return n === 5 ? "" : n === 0 ? "all" : n === 1 ? "tp1" : String(n); }
+  // 27 Dec 2026 (Arnold: "Fix them", after the Analytics audit: the old fixed default, up to 5, had been wrong since the
+  // limit per channel became each account's own): the model follows what each copy does now. Positions per signal = the
+  // account's "max per channel" (best10_max_per_channel; 0 = no limit: every TP, as the Sandbox and the trial copy);
+  // stops = the split trail plus the far-TP1 lock where it is on (the Sandbox and the trial: [best10]
+  // early_be_tp1_over_pips = 70; a live account: its "Far TP1" switch, best10_early_be). The Scorecard has no account:
+  // its default is every TP with the lock, as the Sandbox copies; the Channel finder's default is the chosen account's.
+  var CAP_KEYS = { all: 0, tp1: 1, "3": 3, "4": 4, "5": 5, "6": 6 };
+  function acctVals(a) { return (a && a.portal && a.portal.values) || {}; }
+  function acctCap(a) { var n = +acctVals(a).best10_max_per_channel; return n > 0 ? n : 0; }
+  function acctLock(a) { return !!acctVals(a).best10_early_be; }
+  function acctOff(a) { return acctVals(a).trading === false; }   // trading switched off on the account (Live 1, blocked by its broker)
+  function acctName(a) { return (a.label || a.section) + (acctOff(a) ? " (trading off)" : ""); }
+  function capOf(a) { var k = state.atp; return Object.prototype.hasOwnProperty.call(CAP_KEYS, k) ? CAP_KEYS[k] : a ? acctCap(a) : 0; }
+  function capCur() { return Object.prototype.hasOwnProperty.call(CAP_KEYS, state.atp) ? state.atp : ""; }
+  function capText(n) { return n === 1 ? "TP1 only" : n ? "up to " + n : "every TP"; }
+  function capOpts(a) {
+    return [["", a ? "As " + (a.label || a.section) + " (" + capText(acctCap(a)) + ")" : "Every TP (as the Sandbox copies)"],
+      ["all", "Every TP"], ["6", "Up to 6"], ["5", "Up to 5"], ["4", "Up to 4"], ["3", "Up to 3"], ["tp1", "TP1 only"]];
+  }
+  function stopsOf(a) {   // {trail, lock}: "plain" = held to TP or stop; "trail" = split trail only; "lock" = trail + lock; "" = default
+    var k = state.ast;
+    if (k === "plain") return { trail: false, lock: false };
+    if (k === "trail") return { trail: true, lock: false };
+    return { trail: true, lock: k === "lock" || !a || acctLock(a) };
+  }
+  function stopsCur() { return ["plain", "trail", "lock"].indexOf(state.ast) >= 0 ? state.ast : ""; }
+  function stopsText(s) { return !s.trail ? "held to TP or stop (no trail)" : "the split trail" + (s.lock ? " and the far-TP1 lock" : ""); }
+  function stopOpts(a) {
+    return [["", a ? "As " + (a.label || a.section) + " (split trail" + (acctLock(a) ? " + far-TP1 lock" : "") + ")" : "Split trail + far-TP1 lock (as the Sandbox)"]]
+      .concat(a ? [["lock", "Split trail + far-TP1 lock"]] : []).concat([["trail", "Split trail only"], ["plain", "Held to TP or stop (the tracker’s scoring)"]]);
+  }
+  function acctRulesLine() {   // "Now: Live 2 every TP, split trail; Live 3 up to 3, split trail + far-TP1 lock, laddered entry"
+    var xs = liveAccounts().filter(function (a) { return a.section && !acctOff(a); }).map(function (a) {
+      var v = acctVals(a);
+      return (a.label || a.section) + " " + capText(acctCap(a)) + " a channel, split trail" + (acctLock(a) ? " + far-TP1 lock" : "") + (v.best10_ladder ? ", laddered entry" : "");
+    });
+    return xs.length ? "Now: the Sandbox and the trial every TP, split trail + far-TP1 lock; " + xs.join("; ") + ". " : "";
+  }
   // the model against the broker: the Sandbox's own Best of 10 signals this week, modelled the same way, next to the
   // Sandbox's real result, so the gap is always in view (run after the page's own use of the legs' _u values)
-  function b10Check(capN, trail) {
+  function b10Check(capN, so) {
     var B = DATA.best10;
     if (!B || !(B.trades || []).length) return null;
     var w0 = weekStartMs(Date.now()), ids = b10Index("sb"), real = 0, n = 0;
     B.trades.forEach(function (x) { if (x.profit != null && x.grp && tOf(x, "at") >= w0) { real += x.profit; n++; } });
     if (!n) return null;
-    var ls = legsAsB10(LEGS.filter(function (t) { return ids[t.trade_id || t.id] && t.status === "closed" && t.r_multiple != null && tOf(t, "posted_at") >= w0 && (!capN || (t.leg || 1) <= capN); }).map(function (t) { return Object.assign({}, t); }), trail);
+    var ls = legsAsB10(LEGS.filter(function (t) { return ids[t.trade_id || t.id] && t.status === "closed" && t.r_multiple != null && tOf(t, "posted_at") >= w0 && (!capN || (t.leg || 1) <= capN); }).map(function (t) { return Object.assign({}, t); }), so.trail, so.lock);
     var model = sum(ls.map(function (l) { return l._u; }));
     return el("p", { cls: "note", style: "margin:0 0 10px" }, ["Model check: on the signals the Sandbox’s Best of 10 copied this week, this model gives " + usd(model, 0) + " (" + ls.length +
       " positions); the broker’s result was " + usd(real, 0) + " (" + n + " positions). The model can’t see the price touching breakeven between two TPs or the exact fills, so it runs high: read its $ to compare channels, not as money."]);
@@ -3456,8 +3518,70 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
     });
     return p;
   }
+  // 27 Dec 2026 (Arnold: "Fix them", after the Analytics audit: the finder recommended channels the earned-places bar
+  // turns down, WA Gold Star Forex -48.5R over 8 weeks among them): the earned-places bar on the page, as Best of 10
+  // judges it each week (Best of 3 LIVE / Sandbox earned_places.py stats + why_not, rule E): every channel's closed
+  // positions posted in the 56 days before this week's start (and closed by then), backfill and live, every TP, R after
+  // costs less 0.05R a position: 20+ signals, net R and TP1's net R above 0, 5+ of the 8 weeks up, both halves up, a
+  // signal in the last 7 days. The Sandbox's own judgement of this week (DATA.best10.earned) adds what the page can't
+  // see (delisted, excluded on the website, blacklisted) and which channels hold a place.
+  // {channel: {signals, net, tp1, weeks [newest first], up, place, why (null = passes)}}
+  function earnedBar() {
+    if (MEMO.earnedBar) return MEMO.earnedBar;
+    var ws = weekStartMs(Date.now()), lo = ws - 56 * DAY, out = {};
+    LEGS.forEach(function (x) {
+      var g = x.grp;
+      if (!g || g === "Consensus" || g === "Consensus ladder" || g === "Own signals" || /^[012]_/.test(String(x.trade_id || x.id))) return;
+      var t = tOf(x, "posted_at");
+      if (t == null || isNaN(t) || t >= ws) return;
+      var s = out[g] || (out[g] = { ids: {}, net: 0, tp1: 0, weeks: [0, 0, 0, 0, 0, 0, 0, 0], last: null });
+      if (s.last == null || t > s.last) s.last = t;
+      if (t < lo || x.r_multiple == null || x.status !== "closed") return;
+      var te = tOf(x, "exit_at");
+      if (te != null && !isNaN(te) && te > ws) return;
+      var r = x.r_multiple - 0.05, w = Math.floor((ws - t) / (7 * DAY));
+      s.ids[x.trade_id || x.id] = 1; s.net += r;
+      if ((x.leg || 1) === 1) s.tp1 += r;
+      if (w >= 0 && w < 8) s.weeks[w] += r;
+    });
+    var E = (DATA.best10 || {}).earned || {}, wk = new Date(ws + 4 * 3600e3).toISOString().slice(0, 10), same = E.week === wk;
+    var places = same ? E.places || [] : [], near = {};
+    (same ? E.near || [] : []).forEach(function (n) { if (n && n.grp && n.why && !/^passes the bar/.test(n.why)) near[n.grp] = n.why; });
+    Object.keys(out).forEach(function (g) {
+      var s = out[g], cs = chanStatus(g), f = function (x) { return (x > 0 ? "+" : "") + x.toFixed(1); };
+      s.signals = Object.keys(s.ids).length; s.up = s.weeks.filter(function (x) { return x > 0; }).length; s.place = places.indexOf(g) >= 0;
+      s.why = s.place ? null : near[g] ? near[g] : cs && cs.badge === "Blacklisted" ? "blacklisted by the channel rules"
+        : s.last == null || ws - s.last > 7 * DAY ? "no signal in the last 7 days"
+        : s.signals < 20 ? s.signals + " signals in 56 days (needs 20)"
+        : s.net <= 0 ? f(s.net) + "R over 8 weeks"
+        : s.tp1 <= 0 ? "TP1 " + f(s.tp1) + "R"
+        : s.up < 5 ? s.up + " of 8 weeks up (needs 5)"
+        : !(sum(s.weeks.slice(0, 4)) > 0 && sum(s.weeks.slice(4)) > 0) ? "not up in both halves of the 8 weeks" : null;
+    });
+    MEMO.earnedBar = out;
+    return out;
+  }
+  // what our accounts really made copying each channel (27 Dec 2026 audit): every Best of 10 record on the page with a
+  // broker profit (the Sandbox, the trial, the live accounts), posted in [from, to), scaled to 0.01 lots a position
+  // {channel: {n, usd, won, lost, by: {copy: usd}}}
+  function realCopies(from, to) {
+    var out = {};
+    b10Sources().forEach(function (src) {
+      var a = liveAccounts().filter(function (x) { return x.section === src[0]; })[0];
+      var lots0 = src[0] === "sb" ? (DATA.best10 || {}).lots : src[0] === "trial" ? (DATA.trial10 || {}).lots : null;
+      var name = src[0] === "sb" ? "Sandbox" : src[0] === "trial" ? "trial" : a ? a.label || a.section : src[0];
+      (src[2] || []).forEach(function (x) {
+        if (x.profit == null || !x.grp) return;
+        var t = tOf(x, "at");
+        if (t == null || isNaN(t) || (from != null && t < from) || (to != null && t >= to)) return;
+        var lots = +x.lots || +lots0 || 0.01, p = x.profit * 0.01 / lots, o = out[x.grp] || (out[x.grp] = { n: 0, usd: 0, won: 0, lost: 0, by: {} });
+        o.n++; o.usd += p; o.won += p > 0.005 ? 1 : 0; o.lost += p < -0.005 ? 1 : 0; o.by[name] = (o.by[name] || 0) + p;
+      });
+    });
+    return out;
+  }
   function anFinder(v) {
-    var capN = capOf(), trail = state.ast !== "plain", all = state.aa === "all";
+    var all = state.aa === "all";
     var segs = function (label, cur, opts, key) {
       return el("div", { cls: "seg", role: "group", "aria-label": label, style: "margin-bottom:6px" }, [el("span", { cls: "note", style: "align-self:center;margin-right:4px", text: label + ":" })].concat(opts.map(function (o) {
         var on = o[0] === cur;
@@ -3466,21 +3590,25 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
     };
     var f = fx(), lb = ["2", "4", "8", "all"].indexOf(state.fl) >= 0 ? state.fl : "4";
     var accts = liveAccounts().filter(function (a) { return a.section && PCODE[a.section]; });
-    var acc = accts.filter(function (a) { return a.section === state.fac; })[0] || accts[0] || null;
+    // 27 Dec 2026 audit: it opened on Live 1, blocked by its broker; an account with trading off is never the default
+    var acc = accts.filter(function (a) { return a.section === state.fac; })[0] || accts.filter(function (a) { return !acctOff(a); })[0] || accts[0] || null;
+    var capN = capOf(acc), SO = stopsOf(acc), trail = SO.trail, bar = state.fbar !== "own";
     var size = ({ "4": 4, "5": 5, "6": 6 })[state.fn] || 5, sty = FIND_STYLES.some(function (s) { return s[0] === state.fsty; }) ? state.fsty : "";
     v.appendChild(segs("Lookback", f.period ? "" : lb, f.period ? [["", "The filter bar’s period"]] : [["2", "2 weeks"], ["4", "4 weeks"], ["8", "8 weeks"], ["all", "Everything on the page"]], "fl"));
     v.appendChild(segs("Style", sty, FIND_STYLES, "fsty"));
-    v.appendChild(segs("Positions per signal", capSeg(capN), CAP_OPTS, "atp"));
-    v.appendChild(segs("Stops", trail ? "" : "plain", [["", "Split trail (Best of 10 now)"], ["plain", "Held to TP or stop"]], "ast"));
+    if (accts.length) v.appendChild(segs("Suggest a set for", acc ? acc.section : "", accts.map(function (a) { return [a.section, acctName(a)]; }), "fac"));
+    v.appendChild(segs("Recommend", bar ? "" : "own", [["", "Only channels that pass the 8-week bar (earned places’ rule)"], ["own", "The finder’s own checks (this lookback only)"]], "fbar"));
+    v.appendChild(segs("Positions per signal", capCur(), capOpts(acc), "atp"));
+    v.appendChild(segs("Stops", stopsCur(), stopOpts(acc), "ast"));
     v.appendChild(segs("Channels", all ? "all" : "", [["", "This week’s top 50"], ["all", "Every channel"]], "aa"));
-    if (accts.length) v.appendChild(segs("Suggest a set for", acc ? acc.section : "", accts.map(function (a) { return [a.section, a.label || a.section]; }), "fac"));
     v.appendChild(segs("Set size", String(size), [["4", "4 channels"], ["5", "5 channels"], ["6", "6 channels"]], "fn"));
     var now = Date.now(), from = f.period ? f.from : lb === "all" ? null : now - (+lb) * 7 * DAY, to = f.period ? f.to : null;
     var inLb = function (t) { return (from == null || t >= from) && (to == null || t < to); };
     var LS = legsAsB10(LEGS.filter(function (t) {
       return (state.bf || t.source !== "backfill") && t.status === "closed" && t.r_multiple != null && (!capN || (t.leg || 1) <= capN) &&
         t.grp !== "Consensus" && t.grp !== "Consensus ladder" && t.grp !== "Own signals" && inLb(tOf(t, "posted_at")) && sideOK(t.side) && sessOK(t) && b10OK(t);
-    }), trail);
+    }), trail, SO.lock);
+    var EB = earnedBar(), REAL = realCopies(from, to);
     var per = {};
     LS.forEach(function (l) { (per[l.grp] = per[l.grp] || []).push(l); });
     var top = DATA.top50 && (DATA.top50.rows || []).length ? DATA.top50.rows.map(function (r) { return r.grp; }) : null;
@@ -3522,10 +3650,16 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
       if (nAll >= 5 && dels / nAll >= 0.1) flags.push("deletes " + Math.round(dels / nAll * 100) + "% of signals");
       if (sk && sk.copied + sk.skipped >= 4 && sk.skipped / (sk.copied + sk.skipped) >= 0.4) flags.push("our entry rules skip " + Math.round(sk.skipped / (sk.copied + sk.skipped) * 100) + "%");
       if (bad.length) flags.push("lost in " + bad.map(function (s) { return SESS_SHORT[s]; }).join(", "));
-      var rec = x.sig >= 8 && x.usd > 0 && x.usd / x.sig >= 1 && h1 > 0 && h2 > 0 && x.weeks && x.up / x.weeks >= 0.5 && (st.fit == null || st.fit >= 0.6) && !blocked && !pz[g];
+      // 27 Dec 2026: the earned-places bar (8 weeks, whole record) and what our accounts really made copying it
+      var eb = EB[g] || null, passes = !!(eb && !eb.why), rc = REAL[g] || null;
+      if (passes) why.unshift((eb.place ? "holds an earned place" : "passes the 8-week bar") + " (" + signed(eb.net, 1) + "R, " + eb.up + " of 8 weeks up)");
+      else flags.unshift("fails the 8-week bar: " + (eb ? eb.why : "no signals in the 8 weeks before this week"));
+      if (rc && rc.n >= 5 && rc.usd < -0.5) flags.push("our copies lost " + usd(rc.usd, 0) + " on " + rc.n + " positions");
+      var own = x.sig >= 8 && x.usd > 0 && x.usd / x.sig >= 1 && h1 > 0 && h2 > 0 && x.weeks && x.up / x.weeks >= 0.5 && (st.fit == null || st.fit >= 0.6) && !blocked && !pz[g];
+      var rec = own && (!bar || passes);
       var score = x.usd * (x.weeks ? x.up / x.weeks : 0) * (h1 > 0 && h2 > 0 ? 1 : 0.5) * (blocked || pz[g] ? 0 : 1);
       out.push({ g: g, x: x, h1: h1, h2: h2, worstWk: wv.length ? Math.min.apply(null, wv) : null, st: st, sk: sk, dels: dels, nAll: nAll, bad: bad,
-                 rec: rec, score: x.usd > 0 ? score : x.usd, flags: flags, why: why, cs: cs, top: !top || top.indexOf(g) >= 0 });
+                 rec: rec, own: own, eb: eb, passes: passes, rc: rc, score: x.usd > 0 ? score : x.usd, flags: flags, why: why, cs: cs, top: !top || top.indexOf(g) >= 0 });
     });
     // the account's current picks, for the overlap column and the set
     var picks = acc ? ((((DATA.top50 || {}).accounts || {})[acc.section] || {}).picked || []) : [];
@@ -3538,7 +3672,8 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
       if (ov <= 0.35) { o.ovSet = ov; set.push(o); }
     });
     var scope = (f.period ? periodLabel() : lb === "all" ? "everything on the page (from " + dateOnly(DATA.window_from) + ")" : "the last " + lb + " weeks") +
-      (f.side ? ", " + (f.side === "buy" ? "buys" : "sells") + " only" : "") + (f.sess ? ", " + f.sess + " session only" : "") + (f.b10 ? ", only what Best of 10 copied" : "");
+      (f.side ? ", " + (f.side === "buy" ? "buys" : "sells") + " only" : "") + (f.sess ? ", " + f.sess + " session only" : "") +
+      (f.b10 ? ", only what " + ((b10Sources().filter(function (x) { return x[0] === f.b10; })[0] || [0, "Best of 10"])[1]) + " copied" : "");
     // --- the suggested set ---
     if (acc) {
       var setLS = [];
@@ -3553,7 +3688,7 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
             ucell(o.x.usd, 0), o.x.up + "/" + o.x.weeks, i ? Math.round((o.ovSet || 0) * 100) + "%" : "–", o.why.join("; ")];
         }), { num: [0, 4, 5, 6], wrap: [7], cls: "compact" }),
         el("p", { cls: "note", style: "margin-top:8px" }, [
-          "Now picked on " + (acc.label || acc.section) + ": " + (picks.length ? pickedText(acc.section) : "none (last week’s ranking)") + ". ",
+          "Now picked on " + (acc.label || acc.section) + ": " + (picks.length ? pickedText(acc.section) : "no channels picked by hand") + ". ",
           DATA.top50 && (DATA.top50.rows || []).length ? el("button", { cls: "link", type: "button", text: "Open this set in Settings for " + (acc.label || acc.section), on: { click: function () {
             var bits = {};
             set.forEach(function (o) { var b = 0; SESS.forEach(function (s, k) { if (o.bad.indexOf(s) < 0) b |= 1 << k; }); if (b !== 15) bits[o.g] = b; });
@@ -3562,15 +3697,20 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
             go({ v: "settings", ps: acc.section });
           } } }) : null,
           " It shows there as ticks not sent yet; the account’s owner (or the admin) applies them through the Telegram bot as usual."])])
-        : empty("No channel qualifies as recommended with these settings (try a longer lookback or every TP).");
-      if (set.length && set.length < size) body.insertBefore(el("p", { cls: "note", style: "margin:0 0 8px", text: "Only " + set.length + " channel" + (set.length === 1 ? "" : "s") + " qualif" + (set.length === 1 ? "ies" : "y") + " with these settings (recommended, and under 35% overlap with the ones already in)." }), body.firstChild);
-      v.appendChild(block("Suggested set for " + (acc.label || acc.section), "The best " + size + " recommended channels of this week’s top 50 (" + scope + ") that rarely trade the same moves (under 35% of signals on the same side within 15 minutes of a channel already in), each in every session except one where it clearly lost (6+ signals, net negative). Together = their positions pooled, in dollars at 0.01 lots per position. A guide, not a promise: the replays show last month’s best channels often don’t lead the next month, which is what the mid-week pause and stand-ins are for.", body));
+        : empty(bar ? "No channel both passes the 8-week bar and the finder’s checks here. “The finder’s own checks” under Recommend shows the channels that do well on this lookback alone."
+          : "No channel qualifies as recommended with these settings (try a longer lookback or every TP).");
+      if (set.length && set.length < size) body.insertBefore(el("p", { cls: "note", style: "margin:0 0 8px", text: "Only " + set.length + " channel" + (set.length === 1 ? "" : "s") + " qualif" + (set.length === 1 ? "ies" : "y") + " with these settings (recommended, and under 35% overlap with the ones already in)." +
+        (bar ? " Only channels that pass the 8-week bar count; “The finder’s own checks” under Recommend shows more, without that bar." : "") }), body.firstChild);
+      v.appendChild(block("Suggested set for " + acctName(acc), "The best " + size + " recommended channels of this week’s top 50 (" + scope + ")" + (bar ? ", each passing the 8-week bar," : "") +
+        " that rarely trade the same moves (under 35% of signals on the same side within 15 minutes of a channel already in), each in every session except one where it clearly lost (6+ signals, net negative). Together = their positions pooled, in dollars at 0.01 lots per position, " +
+        capText(capN) + " a signal, stops capped at $10, " + stopsText(SO) + ". A guide, not a promise: the replays show last month’s best channels often don’t lead the next month, which is why Best of 10 now copies earned places (channels that passed the 8-week bar on their whole record, kept until they fail it).", body));
     }
     // --- the ranked list ---
-    var keys = ["fd_g", "fd_sty", "fd_sig", "fd_win", "fd_usd", "fd_avg", "fd_h", "fd_up", "fd_worst", "fd_dd", "fd_fit", "fd_skip", "fd_ov", "fd_score"];
+    var keys = ["fd_g", "fd_sty", "fd_sig", "fd_win", "fd_usd", "fd_avg", "fd_earn", "fd_real", "fd_h", "fd_up", "fd_worst", "fd_dd", "fd_fit", "fd_skip", "fd_ov", "fd_score"];
     var sk2 = keys.indexOf(state.s) >= 0 ? state.s : "fd_score", desc = keys.indexOf(state.s) >= 0 ? state.d : true;
     var val = function (o) {
       return { fd_g: o.g.toLowerCase(), fd_sty: o.st.style, fd_sig: o.x.sig, fd_win: o.x.win, fd_usd: o.x.usd, fd_avg: o.x.sig ? o.x.usd / o.x.sig : null,
+               fd_earn: o.eb ? (o.passes ? 1e6 : 0) + o.eb.net : null, fd_real: o.rc ? o.rc.usd : null,
                fd_h: Math.min(o.h1, o.h2), fd_up: o.x.weeks ? o.x.up / o.x.weeks + o.x.weeks * 1e-6 : 0, fd_worst: o.worstWk, fd_dd: -o.x.dd, fd_fit: o.st.fit,
                fd_skip: o.sk && o.sk.copied + o.sk.skipped ? o.sk.skipped / (o.sk.copied + o.sk.skipped) : null, fd_ov: o.ovPick, fd_score: (o.rec ? 1e9 : 0) + o.score }[sk2];
     };
@@ -3581,9 +3721,14 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
       var name = el("span", null, [document.createTextNode(o.g)].concat(o.cs ? [el("span", { cls: o.cs.cls, title: o.cs.note, text: o.cs.badge })] : [])
         .concat(pz[o.g] ? [el("span", { cls: "badge", title: "Paused by a Best of 10 mid-week check this week (the Sandbox’s, or a live account’s)" + (pz[o.g].session ? " (in " + pz[o.g].session + " at least; per-session pause)" : ""), text: "Paused" })] : [])
         .concat(picks.indexOf(o.g) >= 0 ? [el("span", { cls: "badge folder", title: "Picked now on " + (acc ? acc.label || acc.section : "the account"), text: "Picked" })] : []));
-      var verdict = o.rec ? el("span", { cls: "win", text: inSet[o.g] ? "✓ In the set" : "✓ Recommended" }) : o.x.usd <= 0 && o.h1 < 0 && o.h2 < 0 ? el("span", { cls: "loss", text: "Avoid" }) : "Watch";
+      var verdict = o.rec ? el("span", { cls: "win", text: inSet[o.g] ? "✓ In the set" : "✓ Recommended" }) : o.x.usd <= 0 && o.h1 < 0 && o.h2 < 0 ? el("span", { cls: "loss", text: "Avoid" })
+        : o.own ? el("span", { title: "Does well on this lookback but fails the 8-week bar: " + (o.eb ? o.eb.why : "no signals in the 8 weeks"), text: "Watch: not earned" }) : "Watch";
       var sk = o.sk, skp = sk && sk.copied + sk.skipped ? Math.round(sk.skipped / (sk.copied + sk.skipped) * 100) + "% (" + sk.skipped + "/" + (sk.copied + sk.skipped) + ")" : "–";
-      return [verdict, name, o.st.style, o.x.sig, o.x.win == null ? "–" : pct(Math.round(o.x.win * 1000), 1000), ucell(o.x.usd, 0), ucell(o.x.sig ? o.x.usd / o.x.sig : null),
+      var ebc = o.eb ? el("span", { cls: o.passes ? "win" : "", title: "The 8 weeks before this week: " + o.eb.signals + " signals, " + signed(o.eb.net, 1) + "R every TP, TP1 " + signed(o.eb.tp1, 1) + "R, " + o.eb.up + " of 8 weeks up",
+        text: (o.passes ? (o.eb.place ? "✓ Earned place" : "✓ Passes") : "✗ " + o.eb.why) + (/R over 8 weeks$/.test(o.eb.why || "") ? "" : " · " + signed(o.eb.net, 1) + "R") }) : "–";
+      var rcc = o.rc ? el("span", { cls: o.rc.usd > 0.5 ? "win" : o.rc.usd < -0.5 ? "loss" : "", title: Object.keys(o.rc.by).map(function (k) { return k + " " + usd(o.rc.by[k], 0); }).join(", ") + "; " + pct(o.rc.won, o.rc.won + o.rc.lost) + " won",
+        text: usd(o.rc.usd, 0) + " (" + o.rc.n + ")" }) : "–";
+      return [verdict, name, o.st.style, o.x.sig, o.x.win == null ? "–" : pct(Math.round(o.x.win * 1000), 1000), ucell(o.x.usd, 0), ucell(o.x.sig ? o.x.usd / o.x.sig : null), ebc, rcc,
         el("span", null, [ucell(o.h1, 0), document.createTextNode(" / "), ucell(o.h2, 0)]), o.x.up + "/" + o.x.weeks, ucell(o.worstWk, 0), o.x.dd >= 0.5 ? usd(-o.x.dd, 0) : "$0",
         o.st.stop == null ? "–" : "$" + o.st.stop.toFixed(1) + (o.st.fit != null ? " (" + Math.round(o.st.fit * 100) + "% ≤ $12)" : ""),
         o.st.tp1 == null ? "–" : "$" + o.st.tp1.toFixed(0) + " → $" + o.st.tpl.toFixed(0) + (o.st.hold != null ? ", ~" + Math.round(o.st.hold) + " min" : ""),
@@ -3596,13 +3741,16 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
       "Live signals start " + nbDate(liveFrom) + ": this lookback holds " + (((to != null ? to : now) - liveFrom) / (7 * DAY)).toFixed(1) + " weeks of them (tick Include backfill to count the earlier, backfilled ones)." }));
     var hidLine = hiddenNote(hid, function (g) { return hidSt[g]; });
     if (hidLine) v.appendChild(hidLine);
-    v.appendChild(block("Every channel, ranked", "One row per channel with " + minN + "+ closed signal" + (minN === 1 ? "" : "s") + " (" + scope + "), scored the way Best of 10 copies it: " +
-      (capN === 1 ? "TP1 only" : capN ? "up to TP" + capN : "every TP") + ", stops capped at $10" + (trail ? ", the split trail" : "") + "; $ at 0.01 lots per position, after costs. " +
-      "Recommended = 8+ signals, +$1 or more a signal, up in both halves of the lookback (Halves), up in at least half its weeks, its stop within $12 on 60%+ of signals (we cut stops to $10), not muted, blacklisted or paused. " +
+    v.appendChild(block("Every channel, ranked", "One row per channel with " + minN + "+ closed signal" + (minN === 1 ? "" : "s") + " (" + scope + "), scored the way " + (acc ? acctName(acc) : "Best of 10") + " copies it: " +
+      capText(capN) + " a signal, stops capped at $10, " + stopsText(SO) + "; $ at 0.01 lots per position, after costs. " + B10_NOT_MODELLED + ", so read the $ to compare channels, not as money. " +
+      "8-week bar = the earned places’ rule, the same for every account: the 8 weeks before this week, every TP, R after costs less 0.05R a position; 20+ signals, net R and TP1’s net R above 0, 5+ of 8 weeks up, both halves up, a signal in the last 7 days (✓ Earned place = holds one now). " +
+      "Our copies = what the Sandbox, the trial and the live accounts really made copying it in this lookback (the broker’s profit, scaled to 0.01 lots a position; positions in brackets; hover for each copy). " +
+      "Recommended = " + (bar ? "passes the 8-week bar, and " : "") + "8+ signals, +$1 or more a signal, up in both halves of the lookback (Halves), up in at least half its weeks, its stop within $12 on 60%+ of signals (we cut stops to $10), not muted, blacklisted or paused" +
+      (bar ? "; Watch: not earned = does well on this lookback but fails the 8-week bar. " : ". ") +
       "Style from its typical stop, first → last target and how long the last position ran. Skipped by our rules = Best of 10’s entry checks ($3 chase, no play left, removed at TP1) on its signals, where a Best of 10 saw them (their records on the page; a full account or a loss limit doesn’t count). " +
       "Deleted = its signals flagged deleted by the group. Overlap = its signals on the same side within 15 min of a channel picked now on " + (acc ? acc.label || acc.section : "the account") + ". Sessions in R.",
-      out.length ? table(["Verdict", "Channel", "Style", "Signals", "Win rate", "Net", "Per signal", "Halves", "Weeks up", "Worst week", "Worst drop", "Stop", "Targets, hold", "Sessions (R)", "Skipped by our rules", "Deleted", "Overlap", "Why"], rows,
-        { num: [3, 4, 5, 6, 8, 9, 10, 14, 15, 16], wrap: [17], cls: "compact", keys: ["fd_score", "fd_g", "fd_sty", "fd_sig", "fd_win", "fd_usd", "fd_avg", "fd_h", "fd_up", "fd_worst", "fd_dd", "fd_fit", null, null, "fd_skip", null, "fd_ov", null] })
+      out.length ? table(["Verdict", "Channel", "Style", "Signals", "Win rate", "Net", "Per signal", "8-week bar", "Our copies", "Halves", "Weeks up", "Worst week", "Worst drop", "Stop", "Targets, hold", "Sessions (R)", "Skipped by our rules", "Deleted", "Overlap", "Why"], rows,
+        { num: [3, 4, 5, 6, 8, 10, 11, 12, 16, 17, 18], wrap: [7, 19], cls: "compact", keys: ["fd_score", "fd_g", "fd_sty", "fd_sig", "fd_win", "fd_usd", "fd_avg", "fd_earn", "fd_real", "fd_h", "fd_up", "fd_worst", "fd_dd", "fd_fit", null, null, "fd_skip", null, "fd_ov", null] })
         : empty("No channel has " + minN + "+ closed signal" + (minN === 1 ? "" : "s") + " with these settings.")));
   }
 
@@ -4562,7 +4710,7 @@ body.locked main > :not(#unlock):not(#loading) { display: none; }
 <script>
 (function () {
   "use strict";
-  var SRC = "https://raw.githubusercontent.com/MagotoA/XAUUSD-tracker/data/data.json", EVERY_MIN = 3, VER = "5e8809e71f1d", KEY = "gst-password";
+  var SRC = "https://raw.githubusercontent.com/MagotoA/XAUUSD-tracker/data/data.json", EVERY_MIN = 3, VER = "eae9404e99ee", KEY = "gst-password";
   var form = document.getElementById("unlock"), pw = document.getElementById("pw"),
       remember = document.getElementById("remember"), err = document.getElementById("unlock-error"),
       lockBtn = document.getElementById("lock"), loading = document.getElementById("loading");
